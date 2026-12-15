@@ -175,6 +175,12 @@ if config_env() == :prod do
          Hris.Repo,
          [
            url: database_url,
+           # Database eksternal di belakang PgBouncer mode transaksi
+           # (port pooler): prepared statement bernama tidak bertahan
+           # antar koneksi -> ERROR 26000 "prepared statement
+           # ecto_NNNN does not exist" (ketahuan UAT 16 Des 2026 di
+           # /hr/karyawan/baru). Unnamed statement aman di pooler.
+           prepare: :unnamed,
            pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
            # For machines with several cores, consider starting multiple pools of `pool_size`
            # pool_count: 4,

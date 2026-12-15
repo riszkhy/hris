@@ -17,13 +17,26 @@ defmodule HrisWeb.Router do
     plug :accepts, ["json"]
   end
 
+  # Berkas PWA publik tanpa sesi/CSRF: protect_from_forgery di pipeline
+  # browser menolak GET /sw.js sebagai cross-origin JS (403 di live,
+  # ketahuan UAT 16 Des 2026), sehingga service worker tidak pernah
+  # terdaftar. Isinya statis tanpa data user, aman tanpa CSRF.
+  pipeline :pwa do
+    plug :accepts, ["html", "json"]
+    plug :put_secure_browser_headers
+  end
+
   scope "/", HrisWeb do
     pipe_through :browser
 
     get "/", PageController, :home
+  end
 
-    # PWA (FR-08): manifest/service worker/halaman offline, publik tanpa
-    # data user; header cache diatur PwaController.
+  # PWA (FR-08): manifest/service worker/halaman offline, publik tanpa
+  # data user; header cache diatur PwaController.
+  scope "/", HrisWeb do
+    pipe_through :pwa
+
     get "/manifest.webmanifest", PwaController, :manifest
     get "/sw.js", PwaController, :service_worker
     get "/offline", PwaController, :offline
