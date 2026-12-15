@@ -28,6 +28,10 @@ RUN mkdir config
 COPY config/config.exs config/prod.exs config/
 RUN mix deps.compile
 
+# runtime.exs dibaca release saat boot (DATABASE_URL, SECRET_KEY_BASE,
+# PHX_HOST); tanpa ini Repo tidak punya konfigurasi database sama sekali.
+COPY config/runtime.exs config/
+
 COPY priv priv
 COPY lib lib
 COPY assets assets
