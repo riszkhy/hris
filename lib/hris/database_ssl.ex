@@ -46,7 +46,19 @@ defmodule Hris.DatabaseSSL do
   SSL hint. Other query parameters are kept untouched.
   """
   def normalize_url(url) when is_binary(url) do
+    # Secret yang ditempel lewat dashboard kadang membawa spasi,
+    # newline, atau tanda kutip pembungkus; ketiganya membuat
+    # Ecto gagal membaca nama database dari URL.
+    url = url |> String.trim() |> strip_wrapping_quotes()
     uri = URI.parse(url)
+
+    if uri.path in [nil, "", "/"] do
+      raise ArgumentError,
+            "DATABASE_URL tidak membawa nama database " <>
+              "(bentuk yang benar: postgresql://user:pass@host:5432/nama_database). " <>
+              "Scheme terbaca: #{inspect(uri.scheme)}, host terbaca: " <>
+              "#{if uri.host, do: "ada", else: "tidak ada"}."
+    end
 
     case uri.query do
       nil ->
@@ -83,6 +95,17 @@ defmodule Hris.DatabaseSSL do
       other -> raise ArgumentError, unknown_message(other)
     end
   end
+
+  defp strip_wrapping_quotes(<<quote, rest::binary>>)
+       when quote in [?", ?'] and byte_size(rest) > 0 do
+    if String.ends_with?(rest, <<quote>>) do
+      rest |> binary_part(0, byte_size(rest) - 1) |> String.trim()
+    else
+      <<quote, rest::binary>>
+    end
+  end
+
+  defp strip_wrapping_quotes(url), do: url
 
   defp implied_mode(%{"sslmode" => sslmode}) do
     case String.downcase(sslmode) do

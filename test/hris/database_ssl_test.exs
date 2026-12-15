@@ -54,6 +54,21 @@ defmodule Hris.DatabaseSSLTest do
                DatabaseSSL.normalize_url("postgres://user:pass@db.example.com/hris?ssl=false")
     end
 
+    test "spasi/newline dan tanda kutip pembungkus dari dashboard dibersihkan" do
+      assert {clean, :encrypt} =
+               DatabaseSSL.normalize_url(
+                 "  \"postgresql://user.name_1:pass@db.example.my.id:6432/db123?sslmode=require\"\n"
+               )
+
+      assert clean == "postgresql://user.name_1:pass@db.example.my.id:6432/db123"
+    end
+
+    test "URL tanpa nama database raise dengan pesan jelas" do
+      assert_raise ArgumentError, ~r/tidak membawa nama database/, fn ->
+        DatabaseSSL.normalize_url("postgresql://user:pass@db.example.com:5432?sslmode=require")
+      end
+    end
+
     test "ssl=true berarti enkripsi" do
       assert {_clean, :encrypt} =
                DatabaseSSL.normalize_url("postgres://user:pass@db.example.com/hris?ssl=true")
