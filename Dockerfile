@@ -32,6 +32,10 @@ COPY priv priv
 COPY lib lib
 COPY assets assets
 
+# Ikon PWA/favicon tidak disimpan sebagai biner di repo; generate dari
+# kode teks sebelum assets.deploy mendigest priv/static.
+RUN elixir priv/scripts/generate_icons.exs
+
 # Aset (tailwind/esbuild diunduh saat build) lalu compile + release.
 RUN mix assets.setup
 RUN mix compile

@@ -39,6 +39,14 @@ npm-debug.log
 # Selfie check-in dev lokal (produksi: object storage S3-compatible)
 /priv/uploads/
 
+# Ikon hasil generate priv/scripts/generate_icons.exs (mix setup/Dockerfile)
+# — biner tidak disimpan di repo.
+/priv/static/favicon.ico
+/priv/static/images/icons/icon-192.png
+/priv/static/images/icons/icon-512.png
+/priv/static/images/icons/icon-maskable-512.png
+/priv/static/images/icons/apple-touch-icon.png
+
 # Env lokal — nilai sungguhan tidak pernah di-commit (lihat .env.example)
 /.env
 /.env.*

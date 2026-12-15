@@ -266,7 +266,13 @@ halaman log in bila belum.
 
 PWA: manifest nama HRIS, ikon 192/512/maskable + apple-touch-icon
 (hijau gelap `#0b3d2e` aksen kuning, mengikuti design prototipe
-v0.3), `start_url` `/beranda-saya`, tampilan standalone. Pasang di
+v0.3), `start_url` `/beranda-saya`, tampilan standalone. Ikon +
+`favicon.ico` tidak disimpan sebagai biner di repo; digenerate dari
+`priv/scripts/generate_icons.exs` (Elixir stdlib saja) oleh
+`mix setup`, alias `mix test`, dan Dockerfile — manual:
+`elixir priv/scripts/generate_icons.exs`. Hasil generate di-gitignore,
+jadi clone segar harus menjalankan salah satu dari ketiganya dulu
+sebelum ikon ada. Pasang di
 Android lewat prompt "Pasang HRIS" di Beranda Saya (bila browser
 menawarkannya); di iPhone lewat Safari: Bagikan → "Tambah ke Layar
 Utama" (instalasi iOS manual).
