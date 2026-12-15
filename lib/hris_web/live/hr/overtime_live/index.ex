@@ -108,7 +108,7 @@ defmodule HrisWeb.Hr.OvertimeLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path="/hr/lembur">
       <.header>
         Lembur
         <:subtitle>

@@ -23,19 +23,34 @@ defmodule HrisWeb.Layouts do
     {"/slip-gaji-saya", "Slip Gaji", "hero-banknotes"}
   ]
 
+  # Menu HR (sidebar desktop + baris scroll mobile), Sprint 9.
+  @hr_menus [
+    {"/hr", "Dashboard", "hero-squares-2x2"},
+    {"/hr/karyawan", "Karyawan", "hero-users"},
+    {"/hr/impor-karyawan", "Impor", "hero-arrow-up-tray"},
+    {"/hr/departemen", "Departemen", "hero-building-office-2"},
+    {"/hr/jabatan", "Jabatan", "hero-briefcase"},
+    {"/hr/peran", "Peran", "hero-key"},
+    {"/hr/shift", "Shift", "hero-clock"},
+    {"/hr/jadwal", "Jadwal", "hero-calendar-days"},
+    {"/hr/absensi", "Absensi", "hero-clipboard-document-check"},
+    {"/hr/lembur", "Lembur", "hero-bolt"},
+    {"/hr/harian-21", "Harian 21", "hero-exclamation-triangle"},
+    {"/hr/cuti", "Cuti", "hero-sun"},
+    {"/hr/penggajian", "Penggajian", "hero-banknotes"}
+  ]
+
+  @atasan_menus [
+    {"/atasan/lembur", "Lembur Bawahan", "hero-bolt"},
+    {"/atasan/cuti", "Cuti Bawahan", "hero-sun"}
+  ]
+
   @doc """
-  Renders your app layout.
-
-  This function is typically invoked from every template,
-  and it often contains your application menu, sidebar,
-  or similar.
-
-  ## Examples
-
-      <Layouts.app flash={@flash}>
-        <h1>Content</h1>
-      </Layouts.app>
-
+  Layout aplikasi (Sprint 9, porting design prototipe v0.3):
+  sidebar hijau gelap di desktop (md ke atas) dengan menu berkelompok
+  per peran dan penanda aktif kuning; di mobile header ringkas +
+  baris menu peran scroll horizontal + navigasi bawah karyawan.
+  Konten dibungkus kartu putih rounded shadow halus.
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
 
@@ -45,155 +60,123 @@ defmodule HrisWeb.Layouts do
 
   attr :current_path, :string,
     default: nil,
-    doc: "path halaman aktif untuk penanda menu karyawan (FR-08)"
+    doc: "path halaman aktif untuk penanda menu (prefix match sub-halaman)"
 
   slot :inner_block, required: true
 
   def app(assigns) do
-    assigns = assign(assigns, :employee_menus, @employee_menus)
+    user = assigns.current_scope && assigns.current_scope.user
+
+    assigns =
+      assigns
+      |> assign(:employee_menus, @employee_menus)
+      |> assign(:hr_menus, @hr_menus)
+      |> assign(:atasan_menus, @atasan_menus)
+      |> assign(:user, user)
+      |> assign(:role_menus, role_menus(user))
 
     ~H"""
-    <header class="bg-[#0b3d2e] text-white px-4 sm:px-6 lg:px-8 py-2">
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <a href="/" class="flex items-center gap-2 min-h-11">
+    <%!-- Sidebar desktop --%>
+    <aside
+      :if={@user}
+      id="app-sidebar"
+      class="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-[#0b3d2e] text-white md:flex"
+    >
+      <a href="/" class="flex min-h-14 items-center gap-2 px-5 py-3">
+        <img src={~p"/images/icons/icon-192.png"} width="36" height="36" alt="" class="rounded-lg" />
+        <span class="text-lg font-bold tracking-wide">HRIS</span>
+        <span class="badge badge-warning badge-sm font-semibold">v0.3</span>
+      </a>
+
+      <nav class="flex-1 overflow-y-auto px-3 pb-4" aria-label="Menu utama">
+        <.menu_group
+          :if={@user.role == "hr"}
+          title="HR"
+          menus={@hr_menus}
+          current_path={@current_path}
+        />
+        <.menu_group
+          :if={@user.role in ["atasan", "hr"]}
+          title="Atasan"
+          menus={@atasan_menus}
+          current_path={@current_path}
+        />
+        <.menu_group title="Saya" menus={employee_sidebar_menus()} current_path={@current_path} />
+      </nav>
+
+      <div class="border-t border-white/15 px-5 py-3 text-sm">
+        <p class="truncate font-medium">{@user.email}</p>
+        <p class="text-white/60 capitalize">{@user.role}</p>
+        <div class="mt-2 flex items-center gap-3">
+          <.link href={~p"/users/settings"} class="inline-flex min-h-11 items-center hover:underline">
+            Pengaturan
+          </.link>
+          <.link
+            href={~p"/users/log-out"}
+            method="delete"
+            class="inline-flex min-h-11 items-center hover:underline"
+          >
+            Keluar
+          </.link>
+          <div class="ms-auto"><.theme_toggle /></div>
+        </div>
+      </div>
+    </aside>
+
+    <%!-- Header mobile --%>
+    <header class="bg-[#0b3d2e] text-white md:hidden">
+      <div class="flex items-center gap-2 px-4 py-2">
+        <a href="/" class="flex min-h-11 items-center gap-2">
           <img src={~p"/images/icons/icon-192.png"} width="32" height="32" alt="" class="rounded" />
           <span class="text-base font-bold tracking-wide">HRIS</span>
         </a>
-        <nav :if={@current_scope && @current_scope.user} class="hidden md:block">
-          <ul class="flex flex-wrap items-center gap-x-1">
-            <li :for={{path, label, _icon} <- @employee_menus}>
-              <.link
-                navigate={path}
-                class={[
-                  "inline-flex min-h-11 items-center rounded px-3 py-2 text-sm hover:bg-white/10",
-                  @current_path == path &&
-                    "bg-yellow-400 font-semibold text-[#0b3d2e] hover:bg-yellow-400"
-                ]}
-              >
-                {label} Saya
-              </.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/lembur-saya"}
-                class="inline-flex min-h-11 items-center rounded px-3 py-2 text-sm hover:bg-white/10"
-              >
-                Lembur Saya
-              </.link>
-            </li>
-          </ul>
-        </nav>
-        <div class="ms-auto">
+        <div class="ms-auto flex items-center gap-2">
           <.theme_toggle />
+          <.link
+            :if={@user}
+            href={~p"/users/log-out"}
+            method="delete"
+            class="inline-flex min-h-11 items-center px-2 text-sm hover:underline"
+          >
+            Keluar
+          </.link>
         </div>
       </div>
       <nav
-        :if={@current_scope && @current_scope.user && @current_scope.user.role in ["atasan", "hr"]}
-        class="mt-1 border-t border-white/15 pt-1"
+        :if={@role_menus != []}
+        id="mobile-role-nav"
+        class="overflow-x-auto border-t border-white/15"
+        aria-label="Menu peran"
       >
-        <ul class="flex flex-wrap items-center gap-x-1 text-sm">
-          <%= if @current_scope.user.role == "hr" do %>
-            <li>
-              <.link
-                navigate={~p"/hr/karyawan"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Karyawan</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/impor-karyawan"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Impor</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/departemen"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Departemen</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/jabatan"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Jabatan</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/peran"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Peran</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/shift"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Shift</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/jadwal"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Jadwal</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/absensi"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Absensi</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/lembur"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Lembur</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/harian-21"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Harian 21</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/cuti"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Cuti</.link>
-            </li>
-            <li>
-              <.link
-                navigate={~p"/hr/penggajian"}
-                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-              >Penggajian</.link>
-            </li>
-          <% end %>
-          <li>
+        <ul class="flex items-center gap-1 px-2 py-1 text-sm whitespace-nowrap">
+          <li :for={{path, label, _icon} <- @role_menus}>
             <.link
-              navigate={~p"/atasan/lembur"}
-              class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
+              navigate={path}
+              class={[
+                "inline-flex min-h-11 items-center rounded-full px-3 py-2 hover:bg-white/10",
+                menu_active?(@current_path, path) &&
+                  "bg-yellow-400 font-semibold text-[#0b3d2e] hover:bg-yellow-400"
+              ]}
             >
-              Lembur Bawahan
-            </.link>
-          </li>
-          <li>
-            <.link
-              navigate={~p"/atasan/cuti"}
-              class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
-            >
-              Cuti Bawahan
+              {label}
             </.link>
           </li>
         </ul>
       </nav>
     </header>
 
-    <main class="px-4 py-6 pb-24 sm:px-6 md:pb-10 lg:px-8">
-      <div class="mx-auto max-w-6xl space-y-4">
-        {render_slot(@inner_block)}
+    <main class={["px-4 py-6 pb-24 sm:px-6 md:pb-10 lg:px-8", @user && "md:pl-72"]}>
+      <div class="mx-auto max-w-6xl">
+        <div class="card bg-base-100 shadow-sm ring-1 ring-base-300/60">
+          <div class="card-body gap-4 p-4 sm:p-6">
+            {render_slot(@inner_block)}
+          </div>
+        </div>
       </div>
     </main>
 
     <nav
-      :if={@current_scope && @current_scope.user}
+      :if={@user}
       id="employee-bottom-nav"
       class="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#0b3d2e] text-white md:hidden"
       aria-label="Menu karyawan"
@@ -204,7 +187,7 @@ defmodule HrisWeb.Layouts do
             navigate={path}
             class={[
               "flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[11px] leading-tight",
-              @current_path == path && "bg-yellow-400 font-semibold text-[#0b3d2e]"
+              menu_active?(@current_path, path) && "bg-yellow-400 font-semibold text-[#0b3d2e]"
             ]}
           >
             <.icon name={icon} class="size-5" />
@@ -217,6 +200,51 @@ defmodule HrisWeb.Layouts do
     <.flash_group flash={@flash} />
     """
   end
+
+  attr :title, :string, required: true
+  attr :menus, :list, required: true
+  attr :current_path, :string, default: nil
+
+  defp menu_group(assigns) do
+    ~H"""
+    <p class="px-2 pt-4 pb-1 text-[11px] font-semibold tracking-widest text-white/50 uppercase">
+      {@title}
+    </p>
+    <ul class="space-y-0.5">
+      <li :for={{path, label, icon} <- @menus}>
+        <.link
+          navigate={path}
+          class={[
+            "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-white/10",
+            menu_active?(@current_path, path) &&
+              "bg-yellow-400 font-semibold text-[#0b3d2e] hover:bg-yellow-400"
+          ]}
+        >
+          <.icon name={icon} class="size-5 shrink-0" />
+          <span>{label}</span>
+        </.link>
+      </li>
+    </ul>
+    """
+  end
+
+  defp employee_sidebar_menus do
+    Enum.map(@employee_menus, fn {path, label, icon} -> {path, label <> " Saya", icon} end) ++
+      [{"/lembur-saya", "Lembur Saya", "hero-bolt"}]
+  end
+
+  defp role_menus(nil), do: []
+  defp role_menus(%{role: "hr"}), do: @hr_menus ++ @atasan_menus
+  defp role_menus(%{role: "atasan"}), do: @atasan_menus
+  defp role_menus(_user), do: []
+
+  # Penanda aktif: exact untuk dashboard /hr, prefix untuk sub-halaman
+  # (mis. /hr/karyawan/baru dan /hr/karyawan/3/edit aktif di Karyawan).
+  defp menu_active?(nil, _path), do: false
+  defp menu_active?(current, "/hr"), do: current == "/hr"
+
+  defp menu_active?(current, path),
+    do: current == path or String.starts_with?(current, path <> "/")
 
   @doc """
   Shows the flash group with standard titles and content.

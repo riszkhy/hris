@@ -84,7 +84,7 @@ defmodule HrisWeb.Hr.DailyMonitoringLive.Index do
       |> assign(:two_months_ago_label, month_label(two_months_ago))
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path="/hr/harian-21">
       <.header>
         Pemantauan 21 Hari Harian
         <:subtitle>

@@ -121,7 +121,7 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path="/hr/penggajian">
       <.header>
         Penggajian {fmt_date(@run.payday_date)}
         <:subtitle>

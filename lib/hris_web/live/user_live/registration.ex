@@ -14,6 +14,13 @@ defmodule HrisWeb.UserLive.Registration do
     <Layouts.app flash={@flash} current_scope={@current_scope}>
       <div class="mx-auto max-w-sm">
         <div class="text-center">
+          <img
+            src={~p"/images/icons/icon-192.png"}
+            width="64"
+            height="64"
+            alt="HRIS"
+            class="mx-auto mb-2 rounded-2xl"
+          />
           <.header>
             Daftar akun
             <:subtitle>
@@ -53,7 +60,7 @@ defmodule HrisWeb.UserLive.Registration do
             required
           />
 
-          <.button phx-disable-with="Membuat akun..." class="btn btn-primary w-full">
+          <.button phx-disable-with="Membuat akun..." class="btn btn-primary min-h-11 w-full">
             Buat akun
           </.button>
         </.form>

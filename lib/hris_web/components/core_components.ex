@@ -105,7 +105,7 @@ defmodule HrisWeb.CoreComponents do
 
     assigns =
       assign_new(assigns, :class, fn ->
-        ["btn", Map.fetch!(variants, assigns[:variant])]
+        ["btn min-h-11", Map.fetch!(variants, assigns[:variant])]
       end)
 
     if rest[:href] || rest[:navigate] || rest[:patch] do
@@ -323,7 +323,7 @@ defmodule HrisWeb.CoreComponents do
     ~H"""
     <header class={[@actions != [] && "flex items-center justify-between gap-6", "pb-4"]}>
       <div>
-        <h1 class="text-lg font-semibold leading-8">
+        <h1 class="text-xl font-bold leading-8 text-primary">
           {render_slot(@inner_block)}
         </h1>
         <p :if={@subtitle != []} class="text-sm text-base-content/70">
@@ -367,9 +367,9 @@ defmodule HrisWeb.CoreComponents do
       end
 
     ~H"""
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto rounded-box ring-1 ring-base-300/70">
       <table class="table table-zebra">
-        <thead>
+        <thead class="bg-primary/10 text-primary">
           <tr>
             <th :for={col <- @col}>{col[:label]}</th>
             <th :if={@action != []}>

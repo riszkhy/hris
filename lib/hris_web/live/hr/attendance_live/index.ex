@@ -100,7 +100,7 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path="/hr/absensi">
       <.header>
         Rekap Absensi
         <:subtitle>FR-03/FR-04 — rekap check-in/out, selfie, dan koreksi absensi.</:subtitle>

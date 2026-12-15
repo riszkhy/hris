@@ -51,7 +51,7 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path="/hr/karyawan">
       <.header>
         Data Karyawan
         <:subtitle>FR-01 — dikelola HR. Status: Tetap / Kontrak / Harian.</:subtitle>

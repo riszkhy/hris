@@ -11,6 +11,13 @@ defmodule HrisWeb.UserLive.Login do
     <Layouts.app flash={@flash} current_scope={@current_scope}>
       <div class="mx-auto max-w-sm space-y-4">
         <div class="text-center">
+          <img
+            src={~p"/images/icons/icon-192.png"}
+            width="64"
+            height="64"
+            alt="HRIS"
+            class="mx-auto mb-2 rounded-2xl"
+          />
           <.header>
             <p>Masuk</p>
             <:subtitle>
@@ -53,10 +60,14 @@ defmodule HrisWeb.UserLive.Login do
             spellcheck="false"
             required
           />
-          <.button class="btn btn-primary w-full" name={@form[:remember_me].name} value="true">
+          <.button
+            class="btn btn-primary min-h-11 w-full"
+            name={@form[:remember_me].name}
+            value="true"
+          >
             Masuk dan tetap masuk <span aria-hidden="true">→</span>
           </.button>
-          <.button class="btn btn-primary btn-soft w-full mt-2">
+          <.button class="btn btn-primary btn-soft min-h-11 w-full mt-2">
             Masuk kali ini saja
           </.button>
         </.form>

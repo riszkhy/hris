@@ -113,6 +113,8 @@ defmodule HrisWeb.Router do
 
     live_session :require_hr,
       on_mount: [{HrisWeb.UserAuth, :require_authenticated}, {HrisWeb.UserAuth, :require_hr}] do
+      # Dashboard HR (Sprint 9): KPI data asli, require_hr server-side.
+      live "/", DashboardLive.Index, :index
       live "/karyawan", EmployeeLive.Index, :index
       live "/karyawan/baru", EmployeeLive.Form, :new
       live "/karyawan/:id", EmployeeLive.Show, :show

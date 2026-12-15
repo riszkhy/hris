@@ -77,7 +77,7 @@ defmodule HrisWeb.Hr.PositionLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path="/hr/jabatan">
       <.header>
         Jabatan
         <:subtitle>FR-01 — dikelola HR, terikat ke departemen.</:subtitle>
