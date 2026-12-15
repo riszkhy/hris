@@ -25,6 +25,13 @@ Yang sudah disiapkan di repo (15 Des 2026):
 - `Hris.Release.migrate/0` + `rel/overlays/bin/migrate` dan
   `rel/overlays/bin/server` (script standar release Phoenix).
 - `.env.example`: daftar semua env produksi, placeholder saja.
+- `Hris.DatabaseSSL`: database produksi eksternal (bukan Fly
+  Postgres, keputusan Riszkhy 15 Des 2026). Parameter
+  `?sslmode=`/`?channel_binding=` di `DATABASE_URL` provider dibuang
+  dari URL (Ecto/Postgrex tidak memahaminya; `sslmode=require` saja
+  tidak menyalakan TLS) dan diterjemahkan jadi opsi TLS Repo;
+  env `DATABASE_SSL=false|true|verify` menang atas petunjuk URL,
+  typo raise. Tanpa petunjuk URL dan tanpa env = tanpa TLS.
 
 ## Langkah deploy (saat go-live disetujui)
 
@@ -37,13 +44,16 @@ dan login (`fly auth login`), nama app dan domain diputuskan.
 #    yang sudah disiapkan tanpa memeriksa diff-nya).
 fly launch --no-deploy --copy-config
 
-# 2. Database PostgreSQL terkelola + attach (mengisi DATABASE_URL).
-fly postgres create --name <app>-db --region sin
-fly postgres attach <app>-db
+# 2. Database PostgreSQL EKSTERNAL (keputusan Riszkhy: bukan Fly
+#    Postgres). URL dari provider ditempel apa adanya sebagai secret;
+#    sslmode/channel_binding di URL ditangani Hris.DatabaseSSL.
+fly secrets set DATABASE_URL="<url-dari-provider>"
 
 # 3. Secret wajib.
 fly secrets set SECRET_KEY_BASE="$(mix phx.gen.secret)"
-fly secrets set ECTO_IPV6=true   # private networking Fly Postgres
+# TLS database: verify disarankan; true bila sertifikat provider
+# tidak terverifikasi CA publik; kosong = ikuti sslmode di URL.
+fly secrets set DATABASE_SSL=verify
 
 # 4. Secret perusahaan (nilai dari checklist go-live di bawah).
 fly secrets set \

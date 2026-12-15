@@ -397,6 +397,9 @@ terverifikasi lokal termasuk boot, `bin/migrate`, dan
 `GET /health` 200), `.dockerignore`, `fly.toml` final
 (app `hris`, `release_command` migrasi, health check `/health`),
 `Hris.Release.migrate/0` + `rel/overlays/bin/{server,migrate}`,
+`Hris.DatabaseSSL` (URL database eksternal: `sslmode`/
+`channel_binding` dibuang dari URL dan diterjemahkan jadi TLS;
+`DATABASE_SSL=false|true|verify` menang atas petunjuk URL),
 `.env.example` placeholder semua env produksi. Panduan deploy,
 backup/restore, rollback, dan checklist go-live:
 [`docs/deploy.md`](docs/deploy.md); checklist versi dokumen proyek:

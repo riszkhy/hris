@@ -163,13 +163,23 @@ if config_env() == :prod do
 
   maybe_ipv6 = if System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: []
 
-  config :hris, Hris.Repo,
-    # ssl: true,
-    url: database_url,
-    pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
-    # For machines with several cores, consider starting multiple pools of `pool_size`
-    # pool_count: 4,
-    socket_options: maybe_ipv6
+  # Database eksternal (bukan Fly Postgres): URL provider sering
+  # membawa ?sslmode=require / ?channel_binding=require yang tidak
+  # dipahami Ecto/Postgrex — sslmode tidak menyalakan TLS dan
+  # channel_binding bisa membuat Repo gagal start. Buang keduanya
+  # dari URL, terjemahkan jadi opsi ssl; DATABASE_SSL (false/true/
+  # verify) menang atas petunjuk URL. Lihat Hris.DatabaseSSL.
+  {database_url, implied_ssl} = Hris.DatabaseSSL.normalize_url(database_url)
+
+  config :hris,
+         Hris.Repo,
+         [
+           url: database_url,
+           pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
+           # For machines with several cores, consider starting multiple pools of `pool_size`
+           # pool_count: 4,
+           socket_options: maybe_ipv6
+         ] ++ Hris.DatabaseSSL.options(System.get_env("DATABASE_SSL"), implied_ssl)
 
   # The secret key base is used to sign/encrypt cookies and other secrets.
   # A default value is used in config/dev.exs and config/test.exs but you
