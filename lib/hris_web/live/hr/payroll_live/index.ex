@@ -1,0 +1,119 @@
+defmodule HrisWeb.Hr.PayrollLive.Index do
+  @moduledoc """
+  Daftar periode payroll + buat run baru (FR-07), hanya peran `hr`.
+  Status konfigurasi tarif ditampilkan eksplisit: yang belum
+  dikonfigurasi (OI-06/OI-09) tidak disembunyikan.
+  """
+  use HrisWeb, :live_view
+
+  alias Hris.Attendance
+  alias Hris.Payroll
+  alias Hris.Payroll.Run
+
+  @impl true
+  def mount(_params, _session, socket) do
+    today = Attendance.jakarta_today()
+
+    {:ok,
+     socket
+     |> assign(:page_title, "Penggajian")
+     |> assign(:config, Payroll.config())
+     |> assign(:form, to_form(%{"year" => today.year, "month" => today.month}, as: :run))
+     |> load()}
+  end
+
+  defp load(socket), do: assign(socket, :runs, Payroll.list_runs())
+
+  @impl true
+  def handle_event("create_run", %{"run" => %{"year" => year, "month" => month}}, socket) do
+    user = socket.assigns.current_scope.user
+
+    with {year, ""} <- Integer.parse(to_string(year)),
+         {month, ""} <- Integer.parse(to_string(month)),
+         true <- month in 1..12 do
+      case Payroll.create_run(year, month, user) do
+        {:ok, run} ->
+          {:noreply, push_navigate(socket, to: ~p"/hr/penggajian/#{run}")}
+
+        {:error, _changeset} ->
+          {:noreply,
+           socket
+           |> put_flash(:error, "Periode gajian bulan itu sudah ada.")
+           |> load()}
+      end
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Tahun/bulan gajian tidak valid.")}
+    end
+  end
+
+  defp fmt_date(date), do: Calendar.strftime(date, "%d/%m/%Y")
+  defp config_label(nil), do: "belum dikonfigurasi (TBD)"
+  defp config_label(value) when is_integer(value), do: Payroll.format_rupiah(value)
+  defp config_label(value), do: to_string(value)
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
+      <.header>
+        Penggajian
+        <:subtitle>
+          FR-07 — cut-off 21–20, gajian dan slip terbit tanggal 25.
+        </:subtitle>
+        <:actions>
+          <.link navigate={~p"/hr/penggajian/konfigurasi-gaji"} class="btn btn-primary">
+            Konfigurasi Gaji Karyawan
+          </.link>
+        </:actions>
+      </.header>
+
+      <div id="payroll-config-status" class="card bg-base-200 p-4 space-y-1">
+        <p class="font-semibold">Konfigurasi tarif lembur</p>
+        <p>Tarif per jam: {config_label(@config.overtime_rate_per_hour)}</p>
+        <p>Tarif flat per pengajuan: {config_label(@config.overtime_flat_rate)}</p>
+        <p>Tarif flat Harian per jam (OI-09): {config_label(@config.overtime_daily_flat_per_hour)}</p>
+        <p>Kelipatan lembur libur (OI-06): {config_label(@config.overtime_holiday_multiplier)}</p>
+        <p class="text-sm opacity-70">
+          Yang belum dikonfigurasi membuat baris lembur terkait ditandai
+          incomplete dan run tidak bisa diterbitkan. PPh 21 diisi manual
+          oleh HR per slip (mesin TER belum dibangun).
+        </p>
+      </div>
+
+      <.form
+        for={@form}
+        id="create-run-form"
+        phx-submit="create_run"
+        class="flex flex-wrap gap-2 items-end"
+      >
+        <.input field={@form[:month]} type="number" label="Bulan gajian (1-12)" min="1" max="12" />
+        <.input field={@form[:year]} type="number" label="Tahun gajian" />
+        <.button>Buat Periode Payroll</.button>
+      </.form>
+
+      <div class="overflow-x-auto">
+        <table class="table" id="payroll-runs">
+          <thead>
+            <tr>
+              <th>Periode cut-off</th><th>Gajian</th><th>Status</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={run <- @runs} id={"payroll-run-#{run.id}"}>
+              <td>{fmt_date(run.period_start)} – {fmt_date(run.period_end)}</td>
+              <td>{fmt_date(run.payday_date)}</td>
+              <td><span class="badge">{Run.status_label(run.status)}</span></td>
+              <td>
+                <.link navigate={~p"/hr/penggajian/#{run}"} class="btn btn-sm">Buka</.link>
+              </td>
+            </tr>
+            <tr :if={@runs == []} id="payroll-runs-empty">
+              <td colspan="4">Belum ada periode payroll.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Layouts.app>
+    """
+  end
+end

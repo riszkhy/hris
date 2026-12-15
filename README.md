@@ -1,1 +1,420 @@
-# hris
+# HRIS
+
+Aplikasi HRIS untuk perusahaan manufaktur (~100 karyawan): data karyawan,
+shift, absensi (check-in GPS + selfie), lembur, cuti & izin, payroll + slip
+gaji. Menggantikan proses HR yang masih berjalan di Excel.
+
+Status saat ini: **Sprint 7 selesai** (15 Des 2026) — MVP Prioritas 1 + payroll Prioritas 2. Yang sudah ada:
+Phoenix LiveView + Tailwind, PostgreSQL + Ecto, Oban, autentikasi
+`phx_gen_auth` (email + password, LiveView) dengan field `role`
+(`hr` / `atasan` / `karyawan`, default `karyawan`), **FR-01 data
+karyawan & peran** (context `Hris.Employees`, UI HR `/hr/karyawan`,
+`/hr/departemen`, `/hr/jabatan`, `/hr/peran`), dan **FR-02 shift &
+jadwal** (context `Hris.Scheduling`, UI HR `/hr/shift` dan `/hr/jadwal`,
+sisi karyawan `/shift-saya`), dan **FR-03 check-in GPS + selfie &
+FR-04 koreksi absensi** (context `Hris.Attendance`, sisi karyawan
+`/absensi-saya`, rekap HR `/hr/absensi`), dan **FR-05 lembur &
+pemantauan 21 hari Harian** (context `Hris.Overtime`, `/lembur-saya`,
+antrean atasan `/atasan/lembur`, antrean HR `/hr/lembur`, panel
+`/hr/harian-21`), **FR-06 cuti & izin** (context `Hris.Leave`,
+`/cuti-saya`, antrean atasan `/atasan/cuti`, antrean HR `/hr/cuti`),
+**FR-08 sisi karyawan & PWA** (Beranda/Profil/Absensi/Shift/
+Cuti/Slip Gaji Saya, manifest + service worker), dan **FR-07
+payroll & slip gaji** (context `Hris.Payroll`, HR `/hr/penggajian`,
+konfigurasi gaji `/hr/penggajian/konfigurasi-gaji`, slip karyawan
+`/slip-gaji-saya`). Area HR hanya peran `hr`, ditegakkan
+server-side via `on_mount :require_hr`.
+Seed hanya 3 shift produksi terkonfirmasi (idempoten, tanpa data karyawan
+demo). Rencana sprint: `../files/rencana-sprint-hris-2026-12-14.md`;
+spesifikasi Sprint 2:
+`../files/spesifikasi-sprint-2-shift-jadwal-hris-2026-12-14.md`;
+spesifikasi Sprint 4:
+`../files/spesifikasi-sprint-4-lembur-21hari-hris-2026-12-14.md`
+(disetujui 15 Des 2026).
+
+## Dokumen acuan
+
+- BRD HRIS v0.3 (disetujui 14 Des 2026):
+  `../files/brd-hris-v0.1-draft-2026-11-30.md`
+- SRS HRIS v0.3 (disetujui 14 Des 2026) — kebutuhan FR-01..FR-08 di §5,
+  tech stack FINAL di §9:
+  `../files/srs-hris-v0.1-draft-2026-12-01.md`
+- Catatan aturan bisnis: `../files/aturan-bisnis-hris-2026-11-28.md`
+
+## Tech stack (FINAL, SRS §9)
+
+| Lapisan | Keputusan |
+|---|---|
+| Web app | Phoenix LiveView + Tailwind CSS, Elixir |
+| Database | PostgreSQL + Ecto |
+| Job latar | Oban (antrean `default`; rollover saldo cuti 1 Jan + kedaluwarsa carryover 1 Jul + pengingat cut-off payroll tanggal 21 via plugin Cron zona Asia/Jakarta) |
+| Check-in HP | Mobile web / PWA (Geolocation API + kamera HP; manifest + service worker Sprint 6) |
+| Hosting | Fly.io (belum deploy; VPS alternatif) |
+| Autentikasi | `phx_gen_auth` email + password; peran HR / Atasan / Karyawan (`users.role`) |
+| Foto & berkas | Object storage S3-compatible (provider TBD OI-13; adapter S3 SigV4 siap, lokal hanya dev/test) |
+
+Versi saat scaffold: Elixir 1.17.3, Erlang/OTP 25, Phoenix 1.8.18,
+Phoenix LiveView 1.2.x, Ecto 3.15, Oban 2.24, PostgreSQL 16 (lokal).
+
+Catatan peran: `role` tidak pernah di-cast dari form registrasi, jadi akun
+baru tidak bisa mengangkat dirinya jadi `hr`. Penetapan peran adalah aksi
+HR di `/hr/peran` (`Hris.Accounts.update_user_role/3`); HR tidak dapat
+mengubah perannya sendiri.
+
+Akun HR pertama: daftar lewat `/users/register`, lalu naikkan perannya
+sekali lewat console (tidak ada kredensial bawaan/seed):
+
+```bash
+mix run -e 'user = Hris.Accounts.get_user_by_email("email-anda@contoh.id"); {:ok, _} = Hris.Repo.update(Hris.Accounts.User.role_changeset(user, %{"role" => "hr"}))'
+```
+
+## Rute shift & jadwal (FR-02)
+
+| Rute | Isi |
+|---|---|
+| `/hr/shift` | Daftar shift (jam, istirahat, kerja efektif), tambah/edit, nonaktifkan (HR saja) |
+| `/hr/jadwal` | Penugasan berjalan & mendatang, riwayat, peringatan "Belum ada shift", cari/filter departemen & shift (HR saja) |
+| `/shift-saya` | Karyawan login melihat shift aktif/berikutnya dan riwayatnya sendiri |
+
+Aturan jadwal: 3 shift produksi Pagi 07.00–15.00, Sore 15.00–23.00,
+Malam 23.00–07.00 (menyeberang tengah malam), istirahat 1 jam, kerja
+efektif 7 jam/shift — di-seed idempoten lewat `priv/repo/seeds.exs`
+(`Hris.Scheduling.seed_production_shifts!/0`). Penugasan manual per
+periode tanggal (`effective_from`–`effective_until`, kosong = sampai
+diganti), tanpa rotasi otomatis. Periode tumpang tindih untuk karyawan
+yang sama ditolak di changeset dan exclusion constraint PostgreSQL
+`shift_assignments_no_overlap` (butuh extension `btree_gist`, dibuat
+migrasi). Mengganti shift menutup penugasan lama sehari sebelum tanggal
+mulai baru (`Hris.Scheduling.change_employee_shift/1`), riwayat tetap
+ada. Shift terpakai tidak dihapus, hanya dinonaktifkan. Shift
+`non_shift` boleh belum punya jam sampai OI-02 diputuskan dan tampil
+"Jam TBD (OI-02)"; pola rotasi (OI-03) dan hari kerja/atribusi tanggal
+shift malam (OI-04) tetap TBD.
+
+## Rute HR (FR-01, hanya peran `hr`)
+
+| Rute | Isi |
+|---|---|
+| `/hr/karyawan` | Daftar karyawan, pencarian nama/kode, filter status & departemen |
+| `/hr/karyawan/baru`, `/hr/karyawan/:id`, `/hr/karyawan/:id/edit` | Tambah, detail, edit karyawan |
+| `/hr/departemen`, `/hr/jabatan` | CRUD departemen dan jabatan |
+| `/hr/peran` | Penetapan peran akun login oleh HR |
+
+Validasi karyawan: status `tetap`/`kontrak`/`harian`; `probation_until`
+hanya untuk calon Tetap/PKWTT; `contract_until` hanya untuk Kontrak;
+atasan langsung tidak boleh diri sendiri; kode karyawan unik; satu akun
+login hanya untuk satu karyawan. Ditegakkan di changeset dan check
+constraint database.
+
+## Rute absensi (FR-03/FR-04)
+
+| Rute | Isi |
+|---|---|
+| `/absensi-saya` | Karyawan: status hari ini, Check-in Sekarang (GPS + selfie), Check-out Sekarang, riwayat sendiri, ajukan koreksi |
+| `/hr/absensi` | HR: rekap per tanggal/karyawan (cari/filter departemen/status), lihat selfie, antrean koreksi setujui/tolak (HR saja) |
+| `/absensi/selfie/:id` | Selfie check-in, hanya HR dan karyawan pemilik (controller terautentikasi, bukan static publik) |
+
+Aturan absensi: check-in wajib GPS + selfie (jpg/png/webp, maks 5 MB,
+divalidasi server); toleransi telat 10 menit dari jam mulai shift
+(07.10 tepat waktu, 07.11 terlambat); check-out cukup tap tanpa
+selfie dan tidak membuat lembur otomatis; satu check-in per karyawan
+per tanggal atribusi shift; lupa check-in tidak otomatis alpha —
+koreksi diajukan karyawan (tanggal, jam benar waktu Jakarta, alasan),
+HR menyetujui (absensi dibuat/diubah, status telat dihitung ulang,
+audit `corrected_by/at` + snapshot nilai lama) atau menolak dengan
+alasan wajib.
+
+Keputusan desain Sprint 3 (konfigurasi/TBD, bukan keputusan bisnis):
+
+- **Zona waktu Asia/Jakarta** untuk tanggal absensi & hitungan telat;
+  timestamp disimpan UTC. Jakarta tetap UTC+7 tanpa DST, konversi
+  offset tetap terpusat di `Hris.Attendance`.
+- **Atribusi tanggal shift malam (OI-04 TBD):** `attendance_date` =
+  tanggal mulai shift. Check-in Malam 23.00 tgl 14 tercatat tgl 14;
+  check-in/check-out lewat tengah malam tetap milik absensi tgl 14.
+  Terpusat di `attendance_date_for/2` + `resolve_shift/2`, bisa
+  diubah tanpa migrasi ulang bila keputusan final berbeda.
+- **Koordinat/radius pabrik (OI-11 TBD):** dari env `FACTORY_LAT`,
+  `FACTORY_LNG`, `FACTORY_RADIUS_M` (dibaca `config/runtime.exs`).
+  Belum diisi = GPS dicatat status `not_configured`, check-in
+  diizinkan, rekap HR menampilkan peringatan. Sudah diisi = jarak
+  haversine divalidasi, di luar radius ditolak. Tidak ada koordinat
+  karangan di kode/seed.
+- **Selfie (OI-13 TBD):** `Hris.Attendance.Storage` behaviour.
+  Produksi: `SELFIE_STORAGE_ADAPTER=s3` + `S3_ENDPOINT`, `S3_BUCKET`,
+  `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` (R2: `auto`)
+  — adapter S3 SigV4 path-style via Req, tanpa dependensi AWS.
+  Dipilih tapi belum dikonfigurasi = error jelas, tidak fallback ke
+  disk lokal. Adapter lokal (`priv/uploads/selfies`, gitignored)
+  hanya dev/test.
+- **Antrean offline tidak dibangun:** jawaban cek sinyal pabrik masih
+  menunggu (UAT-11 bersyarat, OI-12).
+
+## Rute lembur & pemantauan 21 hari (FR-05, FR-01e)
+
+| Rute | Isi |
+|---|---|
+| `/lembur-saya` | Karyawan: ajukan lembur (tanggal/jam rencana WIB, alasan, mode tarif, jenis hari), lihat status + alasan penolakan sendiri |
+| `/atasan/lembur` | Antrean tahap 1: hanya bawahan langsung user login (relasi atasan snapshot, ditegakkan server-side), setujui/tolak beralasan |
+| `/hr/lembur` | Antrean tahap 2 HR + riwayat filter status/bulan/departemen + total disetujui per karyawan per bulan (HR saja) |
+| `/hr/harian-21` | Panel hari hadir Harian bulan ini + 2 bulan sebelumnya dengan badge ambang (HR saja) |
+
+Aturan lembur: hanya dari pengajuan sebelum dilaksanakan, approval
+dua tahap `menunggu_atasan → menunggu_hr → disetujui | ditolak`;
+penolakan di tahap mana pun mengakhiri pengajuan dengan alasan wajib
+dan tidak sampai ke tahap berikutnya. Karyawan tanpa atasan langsung
+langsung masuk antrean HR dengan penanda "Tanpa atasan". Atasan
+di-snapshot saat pengajuan. Tidak bisa menyetujui/menolak pengajuan
+sendiri di tahap mana pun (pengajuan HR sendiri butuh HR lain).
+Pengajuan tumpang tindih waktu ditolak di context dan exclusion
+constraint database (kecuali yang sudah ditolak). Durasi dihitung
+dari datetime rencana, aman menyeberang tengah malam. Karyawan
+Harian dipaksa mode `flat`. Check-out lewat jam shift tidak membuat
+lembur; hanya lembur `disetujui` yang terhitung total bulan itu.
+
+Keputusan desain Sprint 4 (konfigurasi/TBD, bukan keputusan bisnis):
+
+- **Angka tarif/batas masih TBD (OI-05/OI-06/OI-09):** Sprint 4
+  menyimpan jam + mode tarif + jenis hari, bukan rupiah; perhitungan
+  uang di Sprint 7 membaca konfigurasi `config :hris, :overtime`
+  (`rate_per_hour`, `flat_rate`, `daily_flat_per_hour`,
+  `holiday_multiplier`, semuanya kosong). Jenis hari `libur` dipilih
+  pengaju dan diverifikasi HR (kalender libur menunggu OI-04).
+- **Batas akumulasi per bulan (OI-05):** env
+  `OVERTIME_MONTHLY_CAP_MINUTES`. Kosong = belum dikonfigurasi,
+  tidak ada yang ditegakkan dan UI menampilkannya eksplisit. Terisi
+  = peringatan saat pengajuan yang membuat total bulan itu
+  (disetujui + menunggu, bulan dari tanggal mulai lembur WIB)
+  melewati batas, dan approval HR yang melewati batas ditolak keras.
+- **Panel 21 hari:** dihitung langsung dari `attendances` (hari
+  hadir = `attendance_date` berbeda per bulan kalender; koreksi
+  disetujui ikut terhitung). Ambang ≥17 hari "mendekati batas",
+  ≥21 "melewati batas bulan ini", ≥21 bulan ini + bulan sebelumnya
+  "risiko konversi PKWTT" (PP 35/2021 Pasal 10). Batasan: status
+  karyawan tidak punya riwayat perubahan, jadi hitungan memakai
+  status Harian saat ini.
+
+## Rute cuti & izin (FR-06)
+
+| Rute | Isi |
+|---|---|
+| `/cuti-saya` | Karyawan: saldo (sisa tahun berjalan vs bawaan), ajukan cuti tahunan/sakit/izin mendadak, status pengajuan sendiri |
+| `/atasan/cuti` | Antrean tahap 1: hanya bawahan langsung user login; izin mendadak final di sini |
+| `/hr/cuti` | Antrean tahap 2 HR + riwayat filter status/jenis/departemen (HR saja) |
+| `/cuti/surat-dokter/:id` | Lampiran surat dokter, hanya HR dan karyawan pemilik (controller terautentikasi) |
+
+Aturan cuti: jatah tahunan 12 hari/tahun; sisa dibawa ke tahun depan
+maks 12 hari dan hangus lewat 6 bulan (dipakai sebelum akhir Juni,
+`carryover_expires_on` 30 Juni); cuti biasa approval atasan → HR;
+izin mendadak cukup atasan; cuti sakit wajib lampiran surat dokter
+(jpg/png/webp/PDF, maks 5 MB, storage yang sama dengan selfie);
+selama probation (hanya calon Tetap/PKWTT) pengajuan diblokir;
+penolakan di tahap mana pun mengakhiri pengajuan dengan alasan;
+tidak bisa menyetujui pengajuan sendiri; atasan di-snapshot saat
+pengajuan; karyawan tanpa atasan langsung masuk antrean HR dengan
+penanda (termasuk izin mendadak, diputuskan HR). Pengajuan tanggal
+tumpang tindih ditolak di context dan exclusion constraint database
+(kecuali yang sudah ditolak).
+
+Model saldo (`leave_balances`, satu baris per karyawan per tahun):
+`entitlement_days` 12, `carryover_days` maks 12 +
+`carryover_expires_on`, pemakaian dipisah `carryover_used_days` dan
+`used_days`. Carryover tahun berikutnya dihitung dari sisa jatah
+tahun berjalan saja (bawaan yang hangus tidak dibawa lagi). Hanya
+cuti tahunan yang memotong saldo, saat approval final dalam satu
+transaksi dengan kunci baris saldo (bawaan dipakai lebih dulu untuk
+hari sampai tanggal hangus, sisanya jatah tahun berjalan; rincian
+dicatat di pengajuan). Saldo diperiksa saat pengajuan dan diperiksa
+ulang saat approval final. Tidak ada alur pembatalan (SRS tidak
+mewajibkan), jadi tidak ada pengembalian saldo. Job Oban
+`Hris.Leave.Workers.Carryover`: rollover 1 Jan membuat baris saldo
+tahun baru, kedaluwarsa 1 Jul melaporkan bawaan yang hangus
+(kedaluwarsa ditegakkan dari tanggal di hitungan saldo).
+
+Keputusan desain Sprint 5 (konfigurasi/TBD, bukan keputusan bisnis):
+
+- **Durasi hari kalender:** hari kerja masih TBD (OI-04), hitungan
+  terpusat di `Hris.Leave.leave_days/2` dan dilabeli di UI; saldo
+  yang dipotong adalah saldo tahun tanggal mulai cuti.
+- **Hak cuti Harian TBD (OI-09):** pengajuan Harian diblokir dengan
+  pesan jelas, tidak diasumsikan dapat/tidak dapat, dan Harian
+  tidak dibuatkan baris saldo.
+- **Syarat cuti selain probation TBD (OI-10):** tidak ada pro-rata
+  yang dikarang; jatah 12 hari penuh setelah probation.
+
+## Sisi karyawan & PWA (FR-08)
+
+Enam menu karyawan (navigasi bawah di HP, header di desktop):
+Beranda Saya, Profil Saya, Absensi Saya, Shift Saya, Cuti Saya,
+Slip Gaji Saya. Lembur Saya tetap menu tambahan di header desktop.
+Semua menu hanya menampilkan data karyawan yang login (lewat
+`employees.user_id`, ditegakkan server-side; UAT-09). Akun yang
+belum terhubung ke data karyawan melihat pesan jelas, bukan data
+orang lain. `/` mengarahkan ke Beranda Saya bila sudah login, ke
+halaman log in bila belum.
+
+| Rute | Isi |
+|---|---|
+| `/beranda-saya` | Shift hari ini, status check-in + aksi cepat, saldo cuti, pengajuan lembur/cuti menunggu, kartu pasang PWA |
+| `/profil-saya` | Data diri hanya baca (nama, kode, departemen, jabatan, status, tanggal masuk, atasan, probation/kontrak); tanpa field gaji, edit lewat HR |
+| `/slip-gaji-saya` | Slip terbit milik karyawan saja + rincian BPJS karyawan vs perusahaan (FR-07) |
+| `/manifest.webmanifest`, `/sw.js`, `/offline` | Berkas PWA publik tanpa data user (`HrisWeb.PwaController`, header `no-cache`) |
+
+PWA: manifest nama HRIS, ikon 192/512/maskable + apple-touch-icon
+(hijau gelap `#0b3d2e` aksen kuning, mengikuti design prototipe
+v0.3), `start_url` `/beranda-saya`, tampilan standalone. Pasang di
+Android lewat prompt "Pasang HRIS" di Beranda Saya (bila browser
+menawarkannya); di iPhone lewat Safari: Bagikan → "Tambah ke Layar
+Utama" (instalasi iOS manual).
+
+Strategi cache service worker sengaja sempit demi data pribadi:
+precache hanya halaman offline + manifest + ikon; navigasi HTML
+terauntentikasi network-first dan **tidak pernah** disimpan ke
+cache (gagal jaringan → halaman offline); aset statis
+`/assets/` + `/images/` stale-while-revalidate; request lain
+langsung ke jaringan. **Check-in offline tidak didukung** — antrean
+offline menunggu jawaban cek sinyal pabrik (OI-12, UAT-11
+bersyarat), dan halaman offline menyatakannya apa adanya.
+
+Catatan verifikasi: instalasi PWA serta check-in GPS/kamera di HP
+Android dan iPhone sungguhan belum bisa diuji dari VM ini — perlu
+cek manual di perangkat (termasuk prompt pasang Android dan
+"Tambah ke Layar Utama" iOS).
+
+
+## Payroll & slip gaji (FR-07, Prioritas 2)
+
+| Rute | Isi |
+|---|---|
+| `/hr/penggajian` | Daftar periode payroll, buat run gajian tanggal 25, status konfigurasi tarif lembur (HR saja) |
+| `/hr/penggajian/konfigurasi-gaji` | Konfigurasi gaji per karyawan oleh HR (HR saja) |
+| `/hr/penggajian/:id` | Generate ulang slip draf, daftar konfigurasi belum lengkap, koreksi komponen + PPh 21 manual dengan audit, terbitkan slip (HR saja) |
+| `/slip-gaji-saya` | Karyawan: slip terbit miliknya saja + rincian BPJS |
+
+Aturan payroll: cut-off 21 bulan lalu – 20 bulan ini, gajian dan
+slip terbit tanggal 25. Komponen pokok + tunjangan + uang makan +
+uang transport (makan/transport per hari hadir dalam cut-off) +
+lembur disetujui − BPJS karyawan − PPh 21. Karyawan Harian: upah
+per hari hadir + makan/transport per hari hadir + lembur flat.
+Hanya lembur `disetujui` yang tanggal mulainya (Jakarta) masuk
+cut-off yang terhitung; cuti tidak memotong gaji pokok (tidak ada
+aturan potongan yang dikarang), makan/transport otomatis mengikuti
+hari hadir. Semua nominal rupiah bulat, pembulatan setengah ke
+atas per komponen.
+
+Konfigurasi gaji per karyawan (`employee_salary_configs`, diisi HR):
+gaji pokok, tunjangan, tarif makan, tarif transport, upah harian
+(Harian) — semua nullable. Kosong berarti belum diisi (bukan nol):
+karyawan yang konfigurasi wajibnya belum lengkap tidak dibuatkan
+slip dan dilaporkan di halaman run; isi 0 eksplisit bila komponen
+memang tidak ada. Tidak ada angka bawaan/demo di kode atau seed.
+
+Tarif lembur dari konfigurasi/env: `OVERTIME_RATE_PER_HOUR`
+(per jam), `OVERTIME_FLAT_RATE` (flat per pengajuan),
+`OVERTIME_DAILY_FLAT_PER_HOUR` (flat Harian per jam, OI-09),
+`OVERTIME_HOLIDAY_MULTIPLIER` (kelipatan libur, OI-06, mis. `2.0`).
+Yang belum dikonfigurasi membuat baris lembur terkait dikeluarkan
+dari nominal, slip ditandai `incomplete` + peringatan, dan run
+tidak bisa diterbitkan — tidak dibayar diam-diam dengan tarif dasar.
+
+BPJS memakai tarif **referensi standar terkonfigurasi**
+(`config :hris, :payroll`, satuan basis poin), bukan keputusan
+perusahaan: Kesehatan karyawan 1% / perusahaan 4% (batas upah
+Rp 12.000.000), JHT 2% / 3,7%, JP 1% / 2% (batas upah
+Rp 10.547.400), JKM perusahaan 0,3%, JKK perusahaan 0,24% (kelas
+risiko terendah; sesuaikan env `BPJS_JKK_EMPLOYER_BP`). Dasar upah:
+pokok + tunjangan (tetap/kontrak) atau total upah harian periode
+itu (Harian); lembur/makan/transport tidak masuk dasar. Slip
+menampilkan porsi karyawan dan perusahaan terpisah; porsi
+perusahaan tidak mengurangi gaji bersih. Harian default hanya
+JKK + JKM porsi perusahaan; program lain hanya bila HR menandai
+terdaftar (`bpjs_full_enrolled`). BPJS selama probation/kontrak
+(OI-08 belum diputuskan) adalah toggle konfigurasi
+`BPJS_FOR_PROBATION` / `BPJS_FOR_CONTRACT` (default referensi
+`true`); dimatikan = BPJS nol dengan peringatan di slip.
+
+PPh 21 **manual**: default 0 berlabel manual/TBD, diisi/dikoreksi
+HR per slip pada jendela koreksi; mesin TER tidak dibangun.
+Koreksi komponen slip draf (termasuk PPh 21) tercatat audit per
+field (lama/baru/pelaku/alasan) dan bruto/bersih dihitung ulang;
+koreksi komponen upah tidak menghitung ulang BPJS (koreksi
+potongan BPJS karyawan secara eksplisit bila perlu). Generate
+ulang run draf menghapus slip draf beserta koreksinya. Run terbit
+immutable: generate/koreksi/terbit ulang ditolak, slip draf tidak
+pernah terlihat karyawan. Job Oban pengingat cut-off berjalan
+tanggal 21 pukul 08.00 Asia/Jakarta (awal jendela koreksi 21–25),
+mencatat run draf yang menunggu; belum mengirim notifikasi
+eksternal.
+
+## Menjalankan lokal
+
+Prasyarat: Elixir ~> 1.17, Erlang/OTP 25+, PostgreSQL berjalan lokal
+dengan user `postgres` / password `postgres` (sesuai `config/dev.exs` dan
+`config/test.exs` bawaan Phoenix; sesuaikan bila perlu).
+
+Di VM Muse saat ini Elixir dipasang persisten di
+`~/workspace/toolchain/elixir-1.17.3-otp25/bin` (unduhan resmi
+`elixir-otp-25.zip` v1.17.3 dari GitHub elixir-lang). Erlang/OTP 25 dan
+PostgreSQL 16 berasal dari apt VM dan **efemeral** — hilang bila VM
+diganti, harus dipasang ulang. Folder `~/workspace` persisten, jadi
+Elixir-nya tetap ada, tapi tetap butuh Erlang/OTP yang kompatibel.
+
+```bash
+export PATH="$HOME/workspace/toolchain/elixir-1.17.3-otp25/bin:$PATH"
+export ELIXIR_ERL_OPTIONS="+fnu" LANG=C.UTF-8
+
+mix setup        # deps.get + ecto.setup + assets
+mix phx.server   # http://localhost:4000
+mix test
+mix precommit    # compile --warnings-as-errors + format + test
+```
+
+Keanehan filesystem workspace VM ini: file hasil `mix deps.get` bergrup
+`nogroup`, dan `File.cp` Erlang gagal `:eperm` saat menimpa file seperti
+itu (kena di alias compile Phoenix). Bila `mix compile` gagal dengan
+`File.CopyError ... not owner`, jalankan:
+
+```bash
+chown -R root:root deps _build
+find deps _build -type d -exec chmod g-s {} +
+```
+
+lalu ulangi compile. Ini hanya soal artefak build lokal (`deps/`,
+`_build/` tidak masuk git).
+
+## Aturan bisnis yang masih TBD — jangan ditebak
+
+Dari Open Issues BRD/SRS v0.3. Semua ini menunggu keputusan Riszkhy/
+perusahaan dan tidak boleh diisi angka karangan di kode, seed, atau UI:
+
+- Hari kerja (Senin–Sabtu penuh / Sabtu dipendekkan / Senin–Jumat) dan
+  penghitungan shift malam menyeberang hari (OI-04)
+- Jam karyawan non-shift, siapa saja yang non-shift, apakah check-in
+  mereka sama (GPS + selfie) (OI-02)
+- Pola rotasi shift (OI-03)
+- Angka maks akumulasi lembur per bulan (OI-05; periodenya sudah
+  diputuskan per bulan)
+- Kelipatan tarif lembur hari libur/Minggu (OI-06; sudah diputuskan
+  lebih tinggi dari hari biasa)
+- Angka flat lembur karyawan harian per jam, dan hak cuti karyawan
+  harian (OI-09)
+- BPJS selama probation dan untuk karyawan kontrak (OI-08; BPJS harian
+  sudah diputuskan wajib minimal JKK + JKM)
+- Syarat dapat cuti selain probation (OI-10)
+- Koordinat + radius area pabrik untuk validasi GPS, dan fallback GPS
+  lemah (OI-11)
+- Jawaban cek sinyal pabrik — menentukan perlu/tidaknya mode antrean
+  offline check-in, batas kedaluwarsa antrean, validasi jam HP (OI-12)
+- Provider object storage selfie/surat dokter: R2 vs IDCloudHost (OI-13)
+- Data & migrasi Excel: isi/kolom/kualitas file Excel HR saat ini belum
+  dibahas
+
+Yang sudah diputuskan dan boleh dipakai: 3 shift produksi
+07.00–15.00 / 15.00–23.00 / 23.00–07.00 + istirahat 1 jam, toleransi
+telat 10 menit, lembur wajib persetujuan atasan → HR, cuti 12 hari/tahun
++ carryover maks 12 hari hangus lewat 6 bulan, probation 3 bulan hanya
+calon Tetap/PKWTT, kontrak 1 tahun tanpa probation, gaji harian per hari
+hadir, batas harian <21 hari/bulan, payroll pokok + tunjangan + makan +
+transport (makan/transport per hari hadir), cut-off 21–20, gajian dan
+slip tanggal 25, BPJS ikut standar, potongan lain hanya PPh 21.
+Detail lengkapnya di BRD/SRS, bukan di README ini.

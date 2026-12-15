@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b3d2e" />
+    <title>Tidak ada koneksi · HRIS</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh;
+             display: grid; place-items: center; background: #0b3d2e; color: #fff;
+             padding: 1.5rem; box-sizing: border-box; text-align: center; }
+      .card { max-width: 24rem; }
+      h1 { font-size: 1.4rem; margin-bottom: .5rem; }
+      .accent { color: #facc15; font-weight: 700; }
+      button { min-height: 2.75rem; padding: .6rem 1.4rem; border: 0; border-radius: .5rem;
+               background: #facc15; color: #0b3d2e; font-weight: 700; font-size: 1rem; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <p class="accent">HRIS</p>
+      <h1>Tidak ada koneksi internet</h1>
+      <p>
+        Halaman ini tidak bisa dimuat tanpa koneksi. Check-in dan pengajuan
+        belum bisa dikirim secara offline — mode antrean offline belum
+        tersedia (menunggu jawaban cek sinyal pabrik). Periksa koneksi Anda,
+        lalu coba lagi.
+      </p>
+      <button type="button" onclick="location.reload()">Coba lagi</button>
+    </div>
+  </body>
+</html>
