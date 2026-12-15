@@ -1,8 +1,6 @@
-# Fly.io — TEMPLATE persiapan deploy Sprint 8, BELUM deploy.
-# Ganti `app` dan PHX_HOST dengan nama app/domain sungguhan sebelum
-# `fly launch`/`fly deploy` (lihat docs/deploy.md).
+# Fly.io — HRIS, deploy pertama 15 Des 2026 (lihat docs/deploy.md).
 
-app = "hris" # PLACEHOLDER — ganti dengan nama app Fly yang dipilih
+app = "hris"
 primary_region = "sin" # Singapura (terdekat untuk Indonesia)
 
 [build]
@@ -14,7 +12,7 @@ primary_region = "sin" # Singapura (terdekat untuk Indonesia)
   release_command = "/app/bin/migrate"
 
 [env]
-  PHX_HOST = "hris.fly.dev" # PLACEHOLDER — sesuaikan dengan app/domain
+  PHX_HOST = "hris.fly.dev"
   PORT = "4000"
 
 [http_service]

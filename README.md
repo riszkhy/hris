@@ -383,12 +383,19 @@ membuat akun). Parser CSV tangan menangani field berkuotasi, CRLF,
 dan BOM Excel. Semantik lengkap di moduledoc
 `Hris.Employees.Import`.
 
-Persiapan deploy (belum deploy): `Dockerfile` multi-stage Elixir
-release (belum pernah di-build — VM ini tidak punya Docker;
-`mix release` MIX_ENV=prod terverifikasi lokal termasuk boot,
-`bin/migrate`, dan `GET /health` 200), `.dockerignore`,
-`fly.toml` template (app/PHX_HOST placeholder, region `sin`,
-`release_command` migrasi, health check `/health`),
+Deploy Fly.io (15 Des 2026): app `hris` (`hris.fly.dev`, region
+`sin`) sudah dibuat, secret `SECRET_KEY_BASE` dan `DATABASE_URL`
+(PostgreSQL eksternal, bukan Fly Postgres — keputusan Riszkhy)
+sudah terpasang. Deploy pertama dari VM Muse gagal di builder
+Fly (proxy VM memotong koneksi ke host builder), jadi jalur deploy
+adalah GitHub Actions `.github/workflows/fly-deploy.yml`
+(workflow_dispatch; butuh secret repo `FLY_API_TOKEN` dari
+`fly tokens create deploy -a hris`) atau `fly deploy` dari mesin
+Riszkhy. `Dockerfile` multi-stage Elixir release (belum pernah
+di-build — VM ini tidak punya Docker; `mix release` MIX_ENV=prod
+terverifikasi lokal termasuk boot, `bin/migrate`, dan
+`GET /health` 200), `.dockerignore`, `fly.toml` final
+(app `hris`, `release_command` migrasi, health check `/health`),
 `Hris.Release.migrate/0` + `rel/overlays/bin/{server,migrate}`,
 `.env.example` placeholder semua env produksi. Panduan deploy,
 backup/restore, rollback, dan checklist go-live:
