@@ -9,4 +9,8 @@ cd -P -- "$(dirname -- "$0")"
 # Migrasi Ecto idempoten, aman dijalankan tiap boot (1 machine).
 ./hris eval Hris.Release.migrate
 
+# Bootstrap idempoten: seed 3 shift produksi + akun HR pertama dari
+# secret BOOTSTRAP_HR_EMAIL/BOOTSTRAP_HR_PASSWORD bila terpasang.
+./hris eval Hris.Release.bootstrap
+
 PHX_SERVER=true exec ./hris start

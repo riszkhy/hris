@@ -77,13 +77,21 @@ defmodule Hris.AccountsTest do
       assert "has already been taken" in errors_on(changeset).email
     end
 
-    test "registers users without password" do
+    test "registers users with password" do
       email = unique_user_email()
       {:ok, user} = Accounts.register_user(valid_user_attributes(email: email))
       assert user.email == email
-      assert is_nil(user.hashed_password)
+      assert user.hashed_password
       assert is_nil(user.confirmed_at)
       assert is_nil(user.password)
+      assert Accounts.get_user_by_email_and_password(email, valid_user_password())
+    end
+
+    test "requires password to register" do
+      {:error, changeset} =
+        Accounts.register_user(%{email: unique_user_email()})
+
+      assert %{password: ["can't be blank"]} = errors_on(changeset)
     end
   end
 
@@ -345,7 +353,12 @@ defmodule Hris.AccountsTest do
       user = user_fixture()
       assert user.confirmed_at
       {encoded_token, _hashed_token} = generate_user_magic_link_token(user)
-      assert {:ok, {^user, []}} = Accounts.login_user_by_magic_link(encoded_token)
+
+      assert {:ok, {%{id: id, email: email}, []}} =
+               Accounts.login_user_by_magic_link(encoded_token)
+
+      assert id == user.id
+      assert email == user.email
       # one time use only
       assert {:error, :not_found} = Accounts.login_user_by_magic_link(encoded_token)
     end

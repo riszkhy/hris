@@ -6,10 +6,11 @@ defmodule HrisWeb.UserLive.RegistrationTest do
 
   describe "Registration page" do
     test "renders registration page", %{conn: conn} do
-      {:ok, _lv, html} = live(conn, ~p"/users/register")
+      {:ok, lv, html} = live(conn, ~p"/users/register")
 
-      assert html =~ "Register"
-      assert html =~ "Log in"
+      assert html =~ "Daftar akun"
+      assert html =~ "Masuk"
+      assert has_element?(lv, "input[name='user[password]']")
     end
 
     test "redirects if already logged in", %{conn: conn} do
@@ -30,7 +31,7 @@ defmodule HrisWeb.UserLive.RegistrationTest do
         |> element("#registration_form")
         |> render_change(user: %{"email" => "with spaces"})
 
-      assert result =~ "Register"
+      assert result =~ "Daftar akun"
       assert result =~ "must have the @ sign and no spaces"
     end
   end
@@ -46,8 +47,8 @@ defmodule HrisWeb.UserLive.RegistrationTest do
         render_submit(form)
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert html =~
-               ~r/An email was sent to .*, please access it to confirm your account/
+      assert html =~ "Akun berhasil dibuat"
+      assert Hris.Accounts.get_user_by_email_and_password(email, valid_user_password())
     end
 
     test "renders errors for duplicated email", %{conn: conn} do
@@ -58,7 +59,7 @@ defmodule HrisWeb.UserLive.RegistrationTest do
       result =
         lv
         |> form("#registration_form",
-          user: %{"email" => user.email}
+          user: valid_user_attributes(email: user.email)
         )
         |> render_submit()
 
@@ -67,16 +68,16 @@ defmodule HrisWeb.UserLive.RegistrationTest do
   end
 
   describe "registration navigation" do
-    test "redirects to login page when the Log in button is clicked", %{conn: conn} do
+    test "redirects to login page when the Masuk button is clicked", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/register")
 
       {:ok, _login_live, login_html} =
         lv
-        |> element("main a", "Log in")
+        |> element("main a", "Masuk")
         |> render_click()
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert login_html =~ "Log in"
+      assert login_html =~ "Masuk"
     end
   end
 end

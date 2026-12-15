@@ -14,31 +14,33 @@ defmodule Hris.AccountsFixtures do
 
   def valid_user_attributes(attrs \\ %{}) do
     Enum.into(attrs, %{
-      email: unique_user_email()
+      email: unique_user_email(),
+      password: valid_user_password(),
+      password_confirmation: valid_user_password()
     })
   end
 
+  # User belum terkonfirmasi tanpa password (jalur magic link lama,
+  # masih dipakai test token/konfirmasi). Registrasi UI sekarang
+  # email + password lewat Accounts.register_user/1.
   def unconfirmed_user_fixture(attrs \\ %{}) do
+    email = Map.get(attrs, :email) || Map.get(attrs, "email") || unique_user_email()
+
+    Hris.Repo.insert!(%Accounts.User{email: email})
+  end
+
+  def user_fixture(attrs \\ %{}) do
     {:ok, user} =
       attrs
       |> valid_user_attributes()
       |> Accounts.register_user()
 
-    user
-  end
+    {:ok, user} =
+      user
+      |> Accounts.User.confirm_changeset()
+      |> Hris.Repo.update()
 
-  def user_fixture(attrs \\ %{}) do
-    user = unconfirmed_user_fixture(attrs)
-
-    token =
-      extract_user_token(fn url ->
-        Accounts.deliver_login_instructions(user, url)
-      end)
-
-    {:ok, {user, _expired_tokens}} =
-      Accounts.login_user_by_magic_link(token)
-
-    user
+    %{user | authenticated_at: DateTime.utc_now(:second)}
   end
 
   def user_scope_fixture do

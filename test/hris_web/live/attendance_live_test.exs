@@ -25,7 +25,9 @@ defmodule HrisWeb.AttendanceLiveTest do
       Hris.Scheduling.create_assignment(%{
         employee_id: employee.id,
         shift_id: pagi.id,
-        effective_from: Date.add(today, -1)
+        # Harus mencakup tanggal check_in_fixture (2026-12-14) dan hari ini;
+        # Date.add(today, -1) saja gagal setelah 15 Des 2026.
+        effective_from: Enum.min([Date.add(today, -1), ~D[2026-12-01]], Date)
       })
 
     {user, employee}

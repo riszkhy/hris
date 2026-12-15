@@ -4,6 +4,10 @@ defmodule HrisWeb.UserLive.Registration do
   alias Hris.Accounts
   alias Hris.Accounts.User
 
+  # Registrasi email + password, tanpa email konfirmasi/magic link
+  # (disembunyikan, keputusan Riszkhy 16 Des 2026). Akun baru
+  # ber-peran karyawan; HR menaikkan peran lewat menu Peran.
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -11,13 +15,13 @@ defmodule HrisWeb.UserLive.Registration do
       <div class="mx-auto max-w-sm">
         <div class="text-center">
           <.header>
-            Register for an account
+            Daftar akun
             <:subtitle>
-              Already registered?
+              Sudah terdaftar?
               <.link navigate={~p"/users/log-in"} class="font-semibold text-brand hover:underline">
-                Log in
+                Masuk
               </.link>
-              to your account now.
+              ke akunmu.
             </:subtitle>
           </.header>
         </div>
@@ -32,9 +36,25 @@ defmodule HrisWeb.UserLive.Registration do
             required
             phx-mounted={JS.focus()}
           />
+          <.input
+            field={@form[:password]}
+            type="password"
+            label="Password"
+            autocomplete="new-password"
+            spellcheck="false"
+            required
+          />
+          <.input
+            field={@form[:password_confirmation]}
+            type="password"
+            label="Konfirmasi password"
+            autocomplete="new-password"
+            spellcheck="false"
+            required
+          />
 
-          <.button phx-disable-with="Creating account..." class="btn btn-primary w-full">
-            Create an account
+          <.button phx-disable-with="Membuat akun..." class="btn btn-primary w-full">
+            Buat akun
           </.button>
         </.form>
       </div>
@@ -49,7 +69,7 @@ defmodule HrisWeb.UserLive.Registration do
   end
 
   def mount(_params, _session, socket) do
-    changeset = Accounts.change_user_email(%User{}, %{}, validate_unique: false)
+    changeset = Accounts.change_user_registration(%User{}, %{}, validate_unique: false)
 
     {:ok, assign_form(socket, changeset), temporary_assigns: [form: nil]}
   end
@@ -57,19 +77,10 @@ defmodule HrisWeb.UserLive.Registration do
   @impl true
   def handle_event("save", %{"user" => user_params}, socket) do
     case Accounts.register_user(user_params) do
-      {:ok, user} ->
-        {:ok, _} =
-          Accounts.deliver_login_instructions(
-            user,
-            &url(~p"/users/log-in/#{&1}")
-          )
-
+      {:ok, _user} ->
         {:noreply,
          socket
-         |> put_flash(
-           :info,
-           "An email was sent to #{user.email}, please access it to confirm your account."
-         )
+         |> put_flash(:info, "Akun berhasil dibuat. Silakan masuk dengan email dan passwordmu.")
          |> push_navigate(to: ~p"/users/log-in")}
 
       {:error, %Ecto.Changeset{} = changeset} ->
@@ -78,7 +89,9 @@ defmodule HrisWeb.UserLive.Registration do
   end
 
   def handle_event("validate", %{"user" => user_params}, socket) do
-    changeset = Accounts.change_user_email(%User{}, user_params, validate_unique: false)
+    changeset =
+      Accounts.change_user_registration(%User{}, user_params, validate_unique: false)
+
     {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
   end
 

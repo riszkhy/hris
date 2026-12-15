@@ -33,6 +33,19 @@ defmodule Hris.Accounts.User do
     |> validate_email(opts)
   end
 
+  @doc """
+  A user changeset for registration: email + password.
+
+  Login HRIS memakai email + password saja; magic link disembunyikan
+  dari UI (keputusan Riszkhy, 16 Des 2026) karena mailer produksi
+  belum terkonfigurasi. `role` tetap tidak pernah di-cast di sini.
+  """
+  def registration_changeset(user, attrs, opts \\ []) do
+    user
+    |> email_changeset(attrs, opts)
+    |> password_changeset(attrs, opts)
+  end
+
   @doc "All valid user roles (SRS §3): hr, atasan, karyawan."
   def roles, do: @roles
 
