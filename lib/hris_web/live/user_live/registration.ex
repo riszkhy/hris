@@ -4,9 +4,9 @@ defmodule HrisWeb.UserLive.Registration do
   alias Hris.Accounts
   alias Hris.Accounts.User
 
-  # Registrasi email + password, tanpa email konfirmasi/magic link
-  # (disembunyikan, keputusan Riszkhy 16 Des 2026). Akun baru
-  # ber-peran karyawan; HR menaikkan peran lewat menu Peran.
+  # Registrasi mandiri email + password (Sprint 10): akun masuk
+  # status menunggu persetujuan System Admin, belum bisa login
+  # sampai disetujui di Setting.
 
   @impl true
   def render(assigns) do
@@ -87,7 +87,10 @@ defmodule HrisWeb.UserLive.Registration do
       {:ok, _user} ->
         {:noreply,
          socket
-         |> put_flash(:info, "Akun berhasil dibuat. Silakan masuk dengan email dan passwordmu.")
+         |> put_flash(
+           :info,
+           "Pendaftaran diterima. Akun Anda menunggu persetujuan System Admin sebelum bisa masuk."
+         )
          |> push_navigate(to: ~p"/users/log-in")}
 
       {:error, %Ecto.Changeset{} = changeset} ->

@@ -31,12 +31,17 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
 
   def handle_event("delete", %{"id" => id}, socket) do
     employee = Employees.get_employee!(id)
-    {:ok, _} = Employees.delete_employee(employee)
 
-    {:noreply,
-     socket
-     |> put_flash(:info, "Karyawan #{employee.name} dihapus.")
-     |> stream_delete(:employees, employee)}
+    if Hris.Authorization.can?(socket.assigns.current_scope.user, "employees.delete") do
+      {:ok, _} = Employees.delete_employee(employee)
+
+      {:noreply,
+       socket
+       |> put_flash(:info, "Karyawan #{employee.name} dihapus.")
+       |> stream_delete(:employees, employee)}
+    else
+      {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin menghapus karyawan.")}
+    end
   end
 
   defp status_badge(assigns) do
@@ -56,7 +61,12 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
         Data Karyawan
         <:subtitle>FR-01 — dikelola HR. Status: Tetap / Kontrak / Harian.</:subtitle>
         <:actions>
-          <.link navigate={~p"/hr/karyawan/baru"} class="btn btn-primary" id="new-employee">
+          <.link
+            :if={Hris.Authorization.can?(@current_scope.user, "employees.create")}
+            navigate={~p"/hr/karyawan/baru"}
+            class="btn btn-primary"
+            id="new-employee"
+          >
             Tambah Karyawan
           </.link>
         </:actions>
@@ -110,10 +120,16 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
           {if employee.active, do: "Ya", else: "Tidak"}
         </:col>
         <:action :let={{_id, employee}}>
-          <.link navigate={~p"/hr/karyawan/#{employee}/edit"}>Edit</.link>
+          <.link
+            :if={Hris.Authorization.can?(@current_scope.user, "employees.update")}
+            navigate={~p"/hr/karyawan/#{employee}/edit"}
+          >
+            Edit
+          </.link>
         </:action>
         <:action :let={{_id, employee}}>
           <button
+            :if={Hris.Authorization.can?(@current_scope.user, "employees.delete")}
             phx-click="delete"
             phx-value-id={employee.id}
             data-confirm="Hapus karyawan ini?"

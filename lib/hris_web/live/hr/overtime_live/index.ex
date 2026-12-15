@@ -2,7 +2,7 @@ defmodule HrisWeb.Hr.OvertimeLive.Index do
   @moduledoc """
   Antrean lembur tahap 2 HR + riwayat (FR-05).
 
-  Hanya peran `hr` (server-side `require_hr`). Pengajuan tanpa atasan
+  Izin modul terkait ditegakkan server-side (Sprint 10). Pengajuan tanpa atasan
   langsung tampil dengan penanda "Tanpa atasan". Angka tarif/batas
   akumulasi masih TBD (OI-05/OI-06/OI-09): konfigurasi kosong tampil
   eksplisit dan tidak menegakkan apa-apa; terisi, approval yang
@@ -90,7 +90,7 @@ defmodule HrisWeb.Hr.OvertimeLive.Index do
   defp error_message(:rejection_reason_required),
     do: "Alasan penolakan wajib diisi."
 
-  defp error_message(:unauthorized), do: "Halaman ini hanya untuk HR."
+  defp error_message(:unauthorized), do: "Anda tidak memiliki izin untuk aksi ini."
   defp error_message(_other), do: "Memproses pengajuan lembur gagal, coba lagi."
 
   defp cap_warning(request) do

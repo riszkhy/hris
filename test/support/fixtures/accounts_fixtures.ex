@@ -26,7 +26,11 @@ defmodule Hris.AccountsFixtures do
   def unconfirmed_user_fixture(attrs \\ %{}) do
     email = Map.get(attrs, :email) || Map.get(attrs, "email") || unique_user_email()
 
-    Hris.Repo.insert!(%Accounts.User{email: email})
+    Hris.Roles.seed_builtin!()
+    karyawan = Hris.Roles.get_role_by_slug!("karyawan")
+
+    Hris.Repo.insert!(%Accounts.User{email: email, role_id: karyawan.id, status: "aktif"})
+    |> Hris.Authorization.preload_user()
   end
 
   def user_fixture(attrs \\ %{}) do
@@ -35,11 +39,17 @@ defmodule Hris.AccountsFixtures do
       |> valid_user_attributes()
       |> Accounts.register_user()
 
+    # Registrasi mandiri sekarang menunggu persetujuan; fixture
+    # mengaktifkan langsung (setara sudah disetujui admin).
     {:ok, user} =
       user
-      |> Accounts.User.confirm_changeset()
+      |> Ecto.Changeset.change(%{
+        confirmed_at: DateTime.utc_now(:second),
+        status: "aktif"
+      })
       |> Hris.Repo.update()
 
+    user = Hris.Authorization.preload_user(user)
     %{user | authenticated_at: DateTime.utc_now(:second)}
   end
 

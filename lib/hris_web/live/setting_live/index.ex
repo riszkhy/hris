@@ -1,0 +1,645 @@
+defmodule HrisWeb.SettingLive.Index do
+  @moduledoc """
+  Setting System Admin (Sprint 10): tab Pengguna (termasuk antrean
+  persetujuan registrasi), Peran & Izin (matriks RBAC), Audit.
+  Rute di live_session :require_system_admin; mutasi juga diperiksa
+  ulang di Hris.Setting.
+  """
+  use HrisWeb, :live_view
+
+  alias Hris.Accounts
+  alias Hris.Accounts.User
+  alias Hris.Authorization
+  alias Hris.Employees
+  alias Hris.Roles
+  alias Hris.Setting
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok,
+     socket
+     |> assign(:page_title, "Setting")
+     |> assign(:filter, %{"search" => "", "role_id" => "", "status" => ""})
+     |> reload()}
+  end
+
+  defp reload(socket) do
+    filter = socket.assigns.filter
+
+    socket
+    |> assign(
+      :users,
+      Setting.list_users(
+        search: filter["search"],
+        role_id: filter["role_id"],
+        status: filter["status"]
+      )
+    )
+    |> assign(:pending, Setting.pending_registrations())
+    |> assign(:last_logins, Setting.last_logins())
+    |> assign(:roles, Roles.list_roles())
+    |> assign(:employees, Employees.list_employees())
+    |> assign(:audit_logs, Setting.list_audit_logs())
+    |> assign(:permissions, Authorization.permissions())
+  end
+
+  defp actor(socket), do: socket.assigns.current_scope.user
+
+  defp done(socket, message) do
+    {:noreply, socket |> put_flash(:info, message) |> reload()}
+  end
+
+  defp failed(socket, reason) do
+    {:noreply, put_flash(socket, :error, error_message(reason))}
+  end
+
+  defp error_message(:unauthorized), do: "Hanya System Admin yang bisa melakukan ini."
+  defp error_message(:cannot_change_own_role), do: "Role akun sendiri tidak bisa diubah."
+  defp error_message(:cannot_change_own_status), do: "Akun sendiri tidak bisa dinonaktifkan."
+
+  defp error_message(:cannot_reset_own_password),
+    do: "Reset password sendiri lewat Pengaturan akun."
+
+  defp error_message(:last_system_admin), do: "Minimal satu System Admin aktif harus selalu ada."
+  defp error_message(:builtin_role), do: "Role bawaan tidak bisa dihapus."
+  defp error_message(:builtin_role_slug_locked), do: "Slug role bawaan tidak bisa diubah."
+  defp error_message(:role_in_use), do: "Role masih dipakai pengguna; pindahkan dulu."
+
+  defp error_message(:system_admin_permissions_locked),
+    do: "Izin System Admin tidak bisa dikurangi."
+
+  defp error_message(:employee_not_found), do: "Karyawan tidak ditemukan."
+  defp error_message(:employee_already_linked), do: "Karyawan sudah terhubung ke akun lain."
+  defp error_message(:not_pending), do: "Pendaftaran ini sudah diputuskan."
+  defp error_message(:role_required), do: "Role wajib dipilih."
+  defp error_message(:role_not_found), do: "Role tidak ditemukan."
+
+  defp error_message(%Ecto.Changeset{} = changeset) do
+    changeset
+    |> Ecto.Changeset.traverse_errors(fn {msg, opts} ->
+      Enum.reduce(opts, msg, fn {key, value}, acc ->
+        String.replace(acc, "%{#{key}}", to_string(value))
+      end)
+    end)
+    |> Enum.map_join("; ", fn {field, msgs} -> "#{field}: #{Enum.join(msgs, ", ")}" end)
+  end
+
+  defp error_message(other), do: "Gagal: #{inspect(other)}"
+
+  ## Pengguna
+
+  @impl true
+  def handle_event("filter", %{"filter" => filter}, socket) do
+    {:noreply, socket |> assign(:filter, filter) |> reload()}
+  end
+
+  def handle_event("create_user", %{"user" => params}, socket) do
+    case Setting.create_user(actor(socket), params) do
+      {:ok, user} ->
+        done(
+          socket,
+          "Akun #{user.email} dibuat. Password sementara wajib diganti saat login pertama."
+        )
+
+      {:error, reason} ->
+        failed(socket, reason)
+    end
+  end
+
+  def handle_event("change_role", %{"user_id" => id, "role_id" => role_id}, socket) do
+    user = Accounts.get_user!(id)
+
+    case Setting.change_user_role(actor(socket), user, role_id) do
+      {:ok, updated} -> done(socket, "Role #{updated.email} diubah menjadi #{updated.role.name}.")
+      {:error, reason} -> failed(socket, reason)
+    end
+  end
+
+  def handle_event("set_status", %{"id" => id, "status" => status}, socket) do
+    user = Accounts.get_user!(id)
+
+    case Setting.set_user_status(actor(socket), user, status) do
+      {:ok, updated, tokens} ->
+        HrisWeb.UserAuth.disconnect_sessions(tokens)
+        done(socket, "Status #{updated.email}: #{User.status_label(updated.status)}.")
+
+      {:error, reason} ->
+        failed(socket, reason)
+    end
+  end
+
+  def handle_event("reset_password", %{"user_id" => id, "password" => password}, socket) do
+    user = Accounts.get_user!(id)
+
+    case Setting.reset_password(actor(socket), user, password) do
+      {:ok, updated, tokens} ->
+        HrisWeb.UserAuth.disconnect_sessions(tokens)
+        done(socket, "Password #{updated.email} di-reset; wajib diganti saat login berikutnya.")
+
+      {:error, reason} ->
+        failed(socket, reason)
+    end
+  end
+
+  def handle_event("link_employee", %{"user_id" => id, "employee_id" => employee_id}, socket) do
+    user = Accounts.get_user!(id)
+
+    result =
+      if employee_id in [nil, ""] do
+        Setting.unlink_employee(actor(socket), user)
+      else
+        Setting.link_employee(actor(socket), user, employee_id)
+      end
+
+    case result do
+      {:ok, updated} -> done(socket, "Tautan karyawan #{updated.email} diperbarui.")
+      {:error, reason} -> failed(socket, reason)
+    end
+  end
+
+  def handle_event("approve", %{"user_id" => id} = params, socket) do
+    user = Accounts.get_user!(id)
+
+    case Setting.approve_registration(actor(socket), user, params) do
+      {:ok, updated} ->
+        done(socket, "Pendaftaran #{updated.email} disetujui sebagai #{updated.role.name}.")
+
+      {:error, reason} ->
+        failed(socket, reason)
+    end
+  end
+
+  def handle_event("reject", %{"id" => id}, socket) do
+    user = Accounts.get_user!(id)
+
+    case Setting.reject_registration(actor(socket), user) do
+      {:ok, updated, tokens} ->
+        HrisWeb.UserAuth.disconnect_sessions(tokens)
+        done(socket, "Pendaftaran #{updated.email} ditolak.")
+
+      {:error, reason} ->
+        failed(socket, reason)
+    end
+  end
+
+  ## Role & izin
+
+  def handle_event("create_role", %{"role" => params}, socket) do
+    case Setting.create_role(actor(socket), params) do
+      {:ok, role} -> done(socket, "Role #{role.name} dibuat. Atur izinnya di matriks.")
+      {:error, reason} -> failed(socket, reason)
+    end
+  end
+
+  def handle_event("update_role", %{"role_id" => id, "role" => params}, socket) do
+    role = Roles.get_role!(id)
+
+    case Setting.update_role(actor(socket), role, params) do
+      {:ok, updated} -> done(socket, "Role #{updated.name} diperbarui.")
+      {:error, reason} -> failed(socket, reason)
+    end
+  end
+
+  def handle_event("delete_role", %{"id" => id}, socket) do
+    role = Roles.get_role!(id)
+
+    case Setting.delete_role(actor(socket), role) do
+      {:ok, deleted} -> done(socket, "Role #{deleted.name} dihapus.")
+      {:error, reason} -> failed(socket, reason)
+    end
+  end
+
+  def handle_event("save_permissions", %{"role_id" => id} = params, socket) do
+    role = Roles.get_role!(id)
+    keys = Map.get(params, "permissions", [])
+
+    case Setting.set_role_permissions(actor(socket), role, keys) do
+      {:ok, updated} -> done(socket, "Izin role #{updated.name} disimpan.")
+      {:error, reason} -> failed(socket, reason)
+    end
+  end
+
+  ## Render
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path="/setting">
+      <.header>
+        Setting
+        <:subtitle>Khusus System Admin: pengguna, role & izin, audit.</:subtitle>
+      </.header>
+
+      <div class="tabs tabs-boxed mt-2" role="tablist">
+        <.link
+          navigate={~p"/setting/pengguna"}
+          id="tab-pengguna"
+          class={["tab min-h-11", @live_action == :pengguna && "tab-active"]}
+        >
+          Pengguna
+          <span :if={@pending != []} class="badge badge-warning badge-sm ms-1">{length(@pending)}</span>
+        </.link>
+        <.link
+          navigate={~p"/setting/peran"}
+          id="tab-peran"
+          class={["tab min-h-11", @live_action == :peran && "tab-active"]}
+        >
+          Peran & Izin
+        </.link>
+        <.link
+          navigate={~p"/setting/audit"}
+          id="tab-audit"
+          class={["tab min-h-11", @live_action == :audit && "tab-active"]}
+        >
+          Audit
+        </.link>
+      </div>
+
+      <%= case @live_action do %>
+        <% :pengguna -> %>
+          <.pengguna_tab {assigns} />
+        <% :peran -> %>
+          <.peran_tab {assigns} />
+        <% :audit -> %>
+          <.audit_tab {assigns} />
+      <% end %>
+    </Layouts.app>
+    """
+  end
+
+  defp pengguna_tab(assigns) do
+    ~H"""
+    <section :if={@pending != []} id="pending-registrations" class="mt-4">
+      <h2 class="text-lg font-semibold">Antrean persetujuan registrasi ({length(@pending)})</h2>
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Email</th><th>Daftar</th><th>Role</th><th>Karyawan</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={user <- @pending} id={"pending-#{user.id}"}>
+              <td>{user.email}</td>
+              <td>{Calendar.strftime(user.inserted_at, "%d/%m/%Y %H:%M")}</td>
+              <td colspan="3">
+                <.form
+                  for={%{}}
+                  as={:approve}
+                  id={"approve-form-#{user.id}"}
+                  phx-submit="approve"
+                  class="flex flex-wrap items-end gap-2"
+                >
+                  <input type="hidden" name="user_id" value={user.id} />
+                  <.input
+                    name="role_id"
+                    type="select"
+                    label="Role"
+                    value={user.role_id}
+                    options={role_options(@roles)}
+                  />
+                  <.input
+                    name="employee_id"
+                    type="select"
+                    label="Karyawan (opsional)"
+                    value=""
+                    options={employee_options(@employees)}
+                  />
+                  <.button variant="primary" class="min-h-11">Setujui</.button>
+                  <button
+                    type="button"
+                    class="btn btn-error btn-outline min-h-11"
+                    phx-click="reject"
+                    phx-value-id={user.id}
+                    data-confirm="Tolak pendaftaran ini?"
+                  >
+                    Tolak
+                  </button>
+                </.form>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="mt-6">
+      <h2 class="text-lg font-semibold">Buat akun</h2>
+      <.form
+        for={%{}}
+        as={:user}
+        id="create-user-form"
+        phx-submit="create_user"
+        class="mt-2 flex flex-wrap items-end gap-2"
+      >
+        <.input name="user[email]" value="" type="email" label="Email" required />
+        <.input name="user[password]" value="" type="password" label="Password sementara" required />
+        <.input
+          name="user[role_id]"
+          value=""
+          type="select"
+          label="Role"
+          options={role_options(@roles)}
+        />
+        <.input
+          name="user[employee_id]"
+          type="select"
+          label="Karyawan (opsional)"
+          value=""
+          options={employee_options(@employees)}
+        />
+        <.button variant="primary" class="min-h-11">Buat akun</.button>
+      </.form>
+      <p class="mt-1 text-sm text-base-content/60">
+        Password sementara wajib diganti pengguna saat login pertama.
+      </p>
+    </section>
+
+    <section class="mt-6">
+      <h2 class="text-lg font-semibold">Semua pengguna</h2>
+      <.form
+        for={%{}}
+        as={:filter}
+        id="user-filter-form"
+        phx-change="filter"
+        class="mt-2 flex flex-wrap items-end gap-2"
+      >
+        <.input name="filter[search]" value={@filter["search"]} label="Cari email" />
+        <.input
+          name="filter[role_id]"
+          type="select"
+          label="Role"
+          value={@filter["role_id"]}
+          options={[{"Semua role", ""} | role_options(@roles)]}
+        />
+        <.input
+          name="filter[status]"
+          type="select"
+          label="Status"
+          value={@filter["status"]}
+          options={[{"Semua status", ""} | Enum.map(User.statuses(), &{User.status_label(&1), &1})]}
+        />
+      </.form>
+
+      <div class="overflow-x-auto">
+        <table class="table" id="users-table">
+          <thead>
+            <tr>
+              <th>Email</th><th>Role</th><th>Status</th><th>Karyawan</th><th>Dibuat</th><th>
+                Login terakhir
+              </th><th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={user <- @users} id={"user-#{user.id}"}>
+              <td>
+                {user.email}
+                <span :if={user.must_change_password} class="badge badge-warning badge-sm">wajib ganti password</span>
+                <span :if={!user.confirmed_at} class="badge badge-ghost badge-sm">belum terkonfirmasi</span>
+              </td>
+              <td><span class="badge badge-outline">{user.role.name}</span></td>
+              <td>{User.status_label(user.status)}</td>
+              <td>{user.employee_name || "-"}</td>
+              <td>{Calendar.strftime(user.inserted_at, "%d/%m/%Y")}</td>
+              <td>
+                {if @last_logins[user.id],
+                  do: Calendar.strftime(@last_logins[user.id], "%d/%m/%Y %H:%M"),
+                  else: "belum pernah"}
+              </td>
+              <td>
+                <div class="flex flex-wrap items-end gap-2">
+                  <.form
+                    for={%{}}
+                    as={:role_change}
+                    id={"role-form-#{user.id}"}
+                    phx-submit="change_role"
+                    class="flex items-end gap-1"
+                  >
+                    <input type="hidden" name="user_id" value={user.id} />
+                    <.input
+                      name="role_id"
+                      type="select"
+                      label="Role"
+                      value={user.role_id}
+                      options={role_options(@roles)}
+                      disabled={user.id == @current_scope.user.id}
+                    />
+                    <.button class="min-h-11" disabled={user.id == @current_scope.user.id}>Simpan</.button>
+                  </.form>
+                  <.form
+                    for={%{}}
+                    as={:link}
+                    id={"link-form-#{user.id}"}
+                    phx-submit="link_employee"
+                    class="flex items-end gap-1"
+                  >
+                    <input type="hidden" name="user_id" value={user.id} />
+                    <.input
+                      name="employee_id"
+                      type="select"
+                      label="Karyawan"
+                      value={linked_employee_id(@employees, user)}
+                      options={employee_options(@employees)}
+                    />
+                    <.button class="min-h-11">Tautkan</.button>
+                  </.form>
+                  <.form
+                    for={%{}}
+                    as={:reset}
+                    id={"reset-form-#{user.id}"}
+                    phx-submit="reset_password"
+                    class="flex items-end gap-1"
+                  >
+                    <input type="hidden" name="user_id" value={user.id} />
+                    <.input name="password" value="" type="password" label="Password sementara baru" />
+                    <.button class="min-h-11" disabled={user.id == @current_scope.user.id}>Reset</.button>
+                  </.form>
+                  <.button
+                    :if={user.status == "aktif"}
+                    class="btn btn-error btn-outline min-h-11"
+                    phx-click="set_status"
+                    phx-value-id={user.id}
+                    phx-value-status="nonaktif"
+                    disabled={user.id == @current_scope.user.id}
+                    data-confirm="Nonaktifkan akun ini? Sesi aktifnya diputus."
+                  >
+                    Nonaktifkan
+                  </.button>
+                  <.button
+                    :if={user.status == "nonaktif"}
+                    class="btn btn-success btn-outline min-h-11"
+                    phx-click="set_status"
+                    phx-value-id={user.id}
+                    phx-value-status="aktif"
+                  >
+                    Aktifkan
+                  </.button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    """
+  end
+
+  defp peran_tab(assigns) do
+    ~H"""
+    <section class="mt-4">
+      <h2 class="text-lg font-semibold">Buat role custom</h2>
+      <.form
+        for={%{}}
+        as={:role}
+        id="create-role-form"
+        phx-submit="create_role"
+        class="mt-2 flex flex-wrap items-end gap-2"
+      >
+        <.input name="role[name]" value="" label="Nama role" required />
+        <.input name="role[slug]" value="" label="Slug (huruf kecil_garis_bawah)" required />
+        <.button variant="primary" class="min-h-11">Buat role</.button>
+      </.form>
+    </section>
+
+    <section
+      :for={role <- @roles}
+      id={"role-#{role.id}"}
+      class="mt-6 rounded-box ring-1 ring-base-300 p-4"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <h3 class="text-base font-semibold">{role.name}</h3>
+        <span class="badge badge-outline">{role.slug}</span>
+        <span :if={role.builtin} class="badge badge-neutral badge-sm">bawaan</span>
+        <.button
+          :if={!role.builtin}
+          class="btn btn-error btn-outline btn-sm ms-auto min-h-11"
+          phx-click="delete_role"
+          phx-value-id={role.id}
+          data-confirm="Hapus role ini?"
+        >
+          Hapus role
+        </.button>
+      </div>
+
+      <.form
+        for={%{}}
+        as={:role}
+        id={"edit-role-form-#{role.id}"}
+        phx-submit="update_role"
+        class="mt-3 flex flex-wrap items-end gap-2"
+      >
+        <input type="hidden" name="role_id" value={role.id} />
+        <.input name="role[name]" value={role.name} label="Nama role" required />
+        <.input
+          name="role[slug]"
+          value={role.slug}
+          label="Slug"
+          required
+          disabled={role.builtin}
+        />
+        <.button class="min-h-11">Simpan nama role</.button>
+        <span :if={role.builtin} class="text-sm text-base-content/60">
+          Slug role bawaan terkunci.
+        </span>
+      </.form>
+
+      <.form
+        for={%{}}
+        as={:permissions}
+        id={"permissions-form-#{role.id}"}
+        phx-submit="save_permissions"
+        class="mt-3"
+      >
+        <input type="hidden" name="role_id" value={role.id} />
+        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <label
+            :for={{key, label, group} <- @permissions}
+            class="flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-base-200"
+          >
+            <input
+              type="checkbox"
+              name="permissions[]"
+              value={key}
+              checked={
+                role.slug == "system_admin" or key in Enum.map(role.permissions, & &1.permission)
+              }
+              disabled={role.slug == "system_admin"}
+              class="checkbox checkbox-primary"
+            />
+            <span class="text-sm"><span class="text-base-content/50">{group}:</span> {label}</span>
+          </label>
+        </div>
+        <.button :if={role.slug != "system_admin"} variant="primary" class="mt-3 min-h-11">
+          Simpan izin {role.name}
+        </.button>
+        <p :if={role.slug == "system_admin"} class="mt-2 text-sm text-base-content/60">
+          System Admin selalu punya semua izin + Setting; tidak bisa dikurangi.
+        </p>
+      </.form>
+    </section>
+    """
+  end
+
+  defp audit_tab(assigns) do
+    ~H"""
+    <section class="mt-4">
+      <h2 class="text-lg font-semibold">Audit perubahan Setting</h2>
+      <div class="overflow-x-auto">
+        <table class="table" id="audit-table">
+          <thead>
+            <tr>
+              <th>Waktu</th><th>Pelaku</th><th>Aksi</th><th>Target</th><th>Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={log <- @audit_logs} id={"audit-#{log.id}"}>
+              <td>{Calendar.strftime(log.inserted_at, "%d/%m/%Y %H:%M")}</td>
+              <td>{log.actor && log.actor.email}</td>
+              <td>{log.action}</td>
+              <td>{log.target}</td>
+              <td class="max-w-xs break-words text-xs">{format_detail(log.detail)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p :if={@audit_logs == []} class="mt-2 text-sm text-base-content/60">
+        Belum ada perubahan Setting tercatat.
+      </p>
+    </section>
+    """
+  end
+
+  # Detail audit lama -> baru terbaca manusia, bukan inspect map mentah.
+  defp format_detail(detail) when is_map(detail) do
+    detail
+    |> Enum.sort()
+    |> Enum.map_join("; ", fn
+      {"from", from} -> "dari: #{format_value(from)}"
+      {"to", to} -> "ke: #{format_value(to)}"
+      {key, value} -> "#{key}: #{format_value(value)}"
+    end)
+  end
+
+  defp format_detail(_), do: "-"
+
+  defp format_value(nil), do: "-"
+  defp format_value(true), do: "ya"
+  defp format_value(false), do: "tidak"
+  defp format_value([]), do: "(kosong)"
+  defp format_value(list) when is_list(list), do: Enum.join(list, ", ")
+  defp format_value(value), do: to_string(value)
+
+  defp role_options(roles), do: Enum.map(roles, &{&1.name, &1.id})
+
+  defp employee_options(employees) do
+    [{"— tidak terhubung —", ""}] ++
+      Enum.map(employees, &{"#{&1.name} (#{&1.employee_code})", &1.id})
+  end
+
+  defp linked_employee_id(employees, user) do
+    case Enum.find(employees, &(&1.user_id == user.id)) do
+      nil -> ""
+      employee -> employee.id
+    end
+  end
+end

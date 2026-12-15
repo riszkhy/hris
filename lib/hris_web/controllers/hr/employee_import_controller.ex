@@ -2,13 +2,17 @@ defmodule HrisWeb.Hr.EmployeeImportController do
   @moduledoc """
   Unduhan template CSV impor karyawan (Sprint 8).
 
-  Rute ini di belakang plug `:require_hr_user` (server-side, peran
-  `hr` saja) sama seperti area HR lain. Template hanya berisi baris
+  Ditegakkan plug izin `employees.import` server-side (Sprint 10). Template hanya berisi baris
   header — sengaja tanpa baris contoh supaya tidak ada data contoh
   yang ikut terimpor; contoh pengisian ada sebagai teks di halaman
   impor.
   """
   use HrisWeb, :controller
+
+  plug :require_import_permission
+
+  defp require_import_permission(conn, _opts),
+    do: HrisWeb.UserAuth.require_permission(conn, "employees.import")
 
   alias Hris.Employees.Import
 

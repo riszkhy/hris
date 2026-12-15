@@ -2,19 +2,34 @@ defmodule Hris.Accounts.User do
   use Ecto.Schema
   import Ecto.Changeset
 
-  # Roles per SRS §3/§9: HR, Atasan (direct supervisor), Karyawan.
-  @roles ~w(hr atasan karyawan)
+  # Sprint 10: role adalah asosiasi RBAC (roles + role_permissions),
+  # status akun mengatur boleh login atau tidak.
+  @statuses ~w(menunggu_persetujuan aktif nonaktif ditolak)
 
   schema "users" do
     field :email, :string
-    field :role, :string, default: "karyawan"
+    field :status, :string, default: "menunggu_persetujuan"
+    field :must_change_password, :boolean, default: false
     field :password, :string, virtual: true, redact: true
     field :hashed_password, :string, redact: true
     field :confirmed_at, :utc_datetime
     field :authenticated_at, :utc_datetime, virtual: true
+    # Diisi query Setting (karyawan terhubung), bukan kolom DB.
+    field :employee_name, :string, virtual: true
+    field :employee_code, :string, virtual: true
+
+    belongs_to :role, Hris.Accounts.Role
 
     timestamps(type: :utc_datetime)
   end
+
+  def statuses, do: @statuses
+
+  def status_label("menunggu_persetujuan"), do: "Menunggu persetujuan"
+  def status_label("aktif"), do: "Aktif"
+  def status_label("nonaktif"), do: "Nonaktif"
+  def status_label("ditolak"), do: "Ditolak"
+  def status_label(other), do: other
 
   @doc """
   A user changeset for registering or changing the email.
@@ -38,7 +53,9 @@ defmodule Hris.Accounts.User do
 
   Login HRIS memakai email + password saja; magic link disembunyikan
   dari UI (keputusan Riszkhy, 16 Des 2026) karena mailer produksi
-  belum terkonfigurasi. `role` tetap tidak pernah di-cast di sini.
+  belum terkonfigurasi. Role/status tidak pernah di-cast di sini:
+  pendaftar mandiri selalu role karyawan + menunggu persetujuan
+  System Admin (di-set programatis di Accounts.register_user/1).
   """
   def registration_changeset(user, attrs, opts \\ []) do
     user
@@ -46,21 +63,23 @@ defmodule Hris.Accounts.User do
     |> password_changeset(attrs, opts)
   end
 
-  @doc "All valid user roles (SRS §3): hr, atasan, karyawan."
-  def roles, do: @roles
-
   @doc """
-  A user changeset for changing the role.
-
-  Deliberately separate from registration: `role` is never cast from
-  registration params, so a new account cannot self-assign "hr".
-  Role assignment is an HR/admin action (UI not built yet).
+  Changeset ganti role (System Admin saja, ditegakkan context
+  Setting). Role tidak pernah di-cast dari registrasi.
   """
-  def role_changeset(user, attrs) do
+  def role_id_changeset(user, attrs) do
     user
-    |> cast(attrs, [:role])
-    |> validate_required([:role])
-    |> validate_inclusion(:role, @roles)
+    |> cast(attrs, [:role_id])
+    |> validate_required([:role_id])
+    |> foreign_key_constraint(:role_id)
+  end
+
+  @doc "Changeset status akun (System Admin saja, ditegakkan context Setting)."
+  def status_changeset(user, attrs) do
+    user
+    |> cast(attrs, [:status])
+    |> validate_required([:status])
+    |> validate_inclusion(:status, @statuses)
   end
 
   defp validate_email(changeset, opts) do

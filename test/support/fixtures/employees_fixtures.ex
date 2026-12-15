@@ -42,10 +42,17 @@ defmodule Hris.EmployeesFixtures do
     employee
   end
 
-  @doc "Creates a user with the given role (hr/atasan/karyawan) for tests."
-  def user_with_role_fixture(role) do
+  @doc "Creates a user with the given role slug for tests (Sprint 10 RBAC)."
+  def user_with_role_fixture(slug) do
+    Hris.Roles.seed_builtin!()
+    role = Hris.Roles.get_role_by_slug!(slug)
     user = Hris.AccountsFixtures.user_fixture()
-    {:ok, user} = Hris.Repo.update(Hris.Accounts.User.role_changeset(user, %{"role" => role}))
-    user
+
+    {:ok, user} =
+      user
+      |> Hris.Accounts.User.role_id_changeset(%{role_id: role.id})
+      |> Hris.Repo.update()
+
+    Hris.Authorization.preload_user(user)
   end
 end

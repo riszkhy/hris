@@ -33,16 +33,33 @@ defmodule HrisWeb.UserSessionController do
   defp create(conn, %{"user" => user_params}, info) do
     %{"email" => email, "password" => password} = user_params
 
-    if user = Accounts.get_user_by_email_and_password(email, password) do
-      conn
-      |> put_flash(:info, info)
-      |> UserAuth.log_in_user(user, user_params)
-    else
-      # In order to prevent user enumeration attacks, don't disclose whether the email is registered.
-      conn
-      |> put_flash(:error, "Invalid email or password")
-      |> put_flash(:email, String.slice(email, 0, 160))
-      |> redirect(to: ~p"/users/log-in")
+    user = Accounts.get_user_by_email_and_password(email, password)
+
+    cond do
+      user && user.status == "aktif" ->
+        conn
+        |> put_flash(:info, info)
+        |> UserAuth.log_in_user(user, user_params)
+
+      user && user.status == "menunggu_persetujuan" ->
+        conn
+        |> put_flash(
+          :error,
+          "Akun Anda menunggu persetujuan System Admin. Anda belum bisa masuk."
+        )
+        |> redirect(to: ~p"/users/log-in")
+
+      user ->
+        conn
+        |> put_flash(:error, "Akun Anda tidak aktif. Hubungi System Admin.")
+        |> redirect(to: ~p"/users/log-in")
+
+      true ->
+        # In order to prevent user enumeration attacks, don't disclose whether the email is registered.
+        conn
+        |> put_flash(:error, "Invalid email or password")
+        |> put_flash(:email, String.slice(email, 0, 160))
+        |> redirect(to: ~p"/users/log-in")
     end
   end
 

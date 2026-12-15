@@ -47,8 +47,11 @@ defmodule HrisWeb.UserLive.RegistrationTest do
         render_submit(form)
         |> follow_redirect(conn, ~p"/users/log-in")
 
-      assert html =~ "Akun berhasil dibuat"
-      assert Hris.Accounts.get_user_by_email_and_password(email, valid_user_password())
+      assert html =~ "menunggu persetujuan System Admin"
+
+      user = Hris.Accounts.get_user_by_email_and_password(email, valid_user_password())
+      assert user.status == "menunggu_persetujuan"
+      assert user.role.slug == "karyawan"
     end
 
     test "renders errors for duplicated email", %{conn: conn} do

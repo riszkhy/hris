@@ -2,7 +2,7 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
   @moduledoc """
   Rekap absensi HR + antrean koreksi (FR-03/FR-04).
 
-  Hanya peran `hr` (server-side `require_hr`). HR melihat rekap per
+  Izin modul terkait ditegakkan server-side (Sprint 10). HR melihat rekap per
   tanggal/karyawan, selfie check-in, status GPS — termasuk
   peringatan bila validasi area pabrik belum dikonfigurasi
   (OI-11 TBD) — dan menyetujui/menolak koreksi dengan audit.

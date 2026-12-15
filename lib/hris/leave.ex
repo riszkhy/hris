@@ -500,7 +500,7 @@ defmodule Hris.Leave do
   @doc """
   HR menyetujui pengajuan tahap 2 → `disetujui`.
 
-  Hanya peran `hr`; menyetujui pengajuan sendiri ditolak (butuh HR
+  Butuh izin tahap HR (Sprint 10); menyetujui pengajuan sendiri ditolak (butuh HR
   lain). Untuk cuti tahunan, saldo dipotong dalam transaksi yang
   sama (baris saldo dikunci, diperiksa ulang): bawaan lebih dulu
   untuk hari sampai tanggal hangus, sisanya jatah tahun berjalan.
@@ -589,7 +589,7 @@ defmodule Hris.Leave do
     actor_employee = Repo.get_by(Employee, user_id: hr_user.id)
 
     cond do
-      hr_user.role != "hr" -> {:error, :unauthorized}
+      not Hris.Authorization.can?(hr_user, "leave.approve_hr") -> {:error, :unauthorized}
       employee && employee.user_id == hr_user.id -> {:error, :cannot_approve_own}
       actor_employee && actor_employee.id == request.employee_id -> {:error, :cannot_approve_own}
       true -> :ok

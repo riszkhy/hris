@@ -1,6 +1,6 @@
 defmodule HrisWeb.Hr.PayrollLive.Index do
   @moduledoc """
-  Daftar periode payroll + buat run baru (FR-07), hanya peran `hr`.
+  Daftar periode payroll + buat run baru (FR-07), izin payroll.view; buat run payroll.manage, konfigurasi salary_config.manage.
   Status konfigurasi tarif ditampilkan eksplisit: yang belum
   dikonfigurasi (OI-06/OI-09) tidak disembunyikan.
   """
@@ -35,6 +35,10 @@ defmodule HrisWeb.Hr.PayrollLive.Index do
         {:ok, run} ->
           {:noreply, push_navigate(socket, to: ~p"/hr/penggajian/#{run}")}
 
+        {:error, :unauthorized} ->
+          {:noreply,
+           put_flash(socket, :error, "Anda tidak memiliki izin membuat periode payroll.")}
+
         {:error, _changeset} ->
           {:noreply,
            socket
@@ -61,7 +65,11 @@ defmodule HrisWeb.Hr.PayrollLive.Index do
           FR-07 — cut-off 21–20, gajian dan slip terbit tanggal 25.
         </:subtitle>
         <:actions>
-          <.link navigate={~p"/hr/penggajian/konfigurasi-gaji"} class="btn btn-primary">
+          <.link
+            :if={Hris.Authorization.can?(@current_scope.user, "salary_config.manage")}
+            navigate={~p"/hr/penggajian/konfigurasi-gaji"}
+            class="btn btn-primary"
+          >
             Konfigurasi Gaji Karyawan
           </.link>
         </:actions>
@@ -81,6 +89,7 @@ defmodule HrisWeb.Hr.PayrollLive.Index do
       </div>
 
       <.form
+        :if={Hris.Authorization.can?(@current_scope.user, "payroll.manage")}
         for={@form}
         id="create-run-form"
         phx-submit="create_run"

@@ -21,14 +21,14 @@ defmodule HrisWeb.Hr.EmployeeLiveTest do
       conn = log_in_user(conn, user_with_role_fixture("karyawan"))
 
       assert {:error, {:redirect, %{to: "/", flash: flash}}} = live(conn, ~p"/hr/karyawan")
-      assert flash["error"] =~ "hanya untuk HR"
+      assert flash["error"] =~ "tidak memiliki izin"
     end
 
     test "peran atasan ditolak server-side", %{conn: conn} do
       conn = log_in_user(conn, user_with_role_fixture("atasan"))
 
       assert {:error, {:redirect, %{to: "/", flash: flash}}} = live(conn, ~p"/hr/departemen")
-      assert flash["error"] =~ "hanya untuk HR"
+      assert flash["error"] =~ "tidak memiliki izin"
     end
   end
 
@@ -173,36 +173,10 @@ defmodule HrisWeb.Hr.EmployeeLiveTest do
     end
   end
 
-  describe "HR penetapan peran" do
-    test "HR mengubah peran user lain; peran sendiri terkunci", %{conn: conn} do
-      {conn, hr} = log_in_hr(conn)
-      other = user_with_role_fixture("karyawan")
-
-      {:ok, view, html} = live(conn, ~p"/hr/peran")
-      assert html =~ other.email
-      assert has_element?(view, "#role-form-#{hr.id} select[disabled]")
-
-      html =
-        view
-        |> form("#role-form-#{other.id}", %{})
-        |> render_submit(%{"user_id" => to_string(other.id), "role" => "atasan"})
-
-      assert html =~ "diubah menjadi atasan"
-      assert Hris.Accounts.get_user!(other.id).role == "atasan"
-    end
-
-    test "mengubah peran sendiri lewat event ditolak", %{conn: conn} do
-      {conn, hr} = log_in_hr(conn)
-      {:ok, view, _html} = live(conn, ~p"/hr/peran")
-
-      html =
-        render_submit(view, "change_role", %{
-          "user_id" => to_string(hr.id),
-          "role" => "karyawan"
-        })
-
-      assert html =~ "tidak dapat mengubah peran Anda sendiri"
-      assert Hris.Accounts.get_user!(hr.id).role == "hr"
+  describe "rute lama peran" do
+    test "/hr/peran redirect ke Setting Pengguna", %{conn: conn} do
+      {conn, _hr} = log_in_hr(conn)
+      assert {:error, {:redirect, %{to: "/setting/pengguna"}}} = live(conn, ~p"/hr/peran")
     end
   end
 end

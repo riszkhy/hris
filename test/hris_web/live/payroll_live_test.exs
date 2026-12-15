@@ -26,7 +26,7 @@ defmodule HrisWeb.PayrollLiveTest do
 
         for path <- [~p"/hr/penggajian", ~p"/hr/penggajian/konfigurasi-gaji"] do
           assert {:error, {:redirect, %{to: "/", flash: flash}}} = live(conn_role, path)
-          assert flash["error"] =~ "hanya untuk HR"
+          assert flash["error"] =~ "tidak memiliki izin"
         end
       end
     end

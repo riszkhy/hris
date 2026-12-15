@@ -1,6 +1,6 @@
 defmodule HrisWeb.SelfieController do
   @moduledoc """
-  Sajikan selfie check-in hanya untuk HR dan karyawan pemiliknya
+  Sajikan selfie check-in hanya untuk pemiliknya dan pemegang izin attendance.view
   (FR-03). File tidak pernah static publik; akses diperiksa
   server-side di sini sebelum byte dikirim dari storage.
   """
@@ -18,7 +18,7 @@ defmodule HrisWeb.SelfieController do
       is_nil(attendance.selfie_key) ->
         conn |> put_status(:not_found) |> text("Selfie tidak ada.")
 
-      user.role == "hr" or attendance.employee.user_id == user.id ->
+      Hris.Authorization.can?(user, "attendance.view") or attendance.employee.user_id == user.id ->
         case Storage.fetch(attendance.selfie_key) do
           {:ok, binary, content_type} ->
             conn
@@ -31,7 +31,9 @@ defmodule HrisWeb.SelfieController do
         end
 
       true ->
-        conn |> put_status(:forbidden) |> text("Selfie hanya untuk HR dan karyawan pemiliknya.")
+        conn
+        |> put_status(:forbidden)
+        |> text("Selfie hanya untuk pemiliknya dan yang berizin melihat absensi.")
     end
   end
 end

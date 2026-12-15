@@ -1,7 +1,7 @@
 defmodule HrisWeb.Hr.DashboardLive.Index do
   @moduledoc """
   Dashboard HR (Sprint 9): kartu KPI dari data asli lewat
-  `Hris.Dashboard.summary/1`. Rute /hr di live_session :require_hr
+  `Hris.Dashboard.summary/1`. Rute /hr butuh izin dashboard.view
   yang sama dengan halaman HR lain, jadi karyawan/atasan ditolak
   server-side.
   """

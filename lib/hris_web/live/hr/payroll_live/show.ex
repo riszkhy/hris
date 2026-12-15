@@ -1,6 +1,6 @@
 defmodule HrisWeb.Hr.PayrollLive.Show do
   @moduledoc """
-  Detail periode payroll (FR-07), hanya peran `hr`: generate ulang
+  Detail periode payroll (FR-07), izin payroll.view; generate/koreksi payroll.manage, terbit payroll.publish: generate ulang
   slip draf, daftar karyawan berkonfigurasi belum lengkap, koreksi
   komponen + PPh 21 manual dengan audit, terbitkan run. Run terbit
   immutable dan slipnya terlihat karyawan.
@@ -65,6 +65,9 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
 
       {:error, :published} ->
         {:noreply, put_flash(socket, :error, "Run sudah terbit dan tidak bisa digenerate ulang.")}
+
+      {:error, :unauthorized} ->
+        {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin mengelola payroll.")}
     end
   end
 
@@ -89,6 +92,9 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
 
       {:error, :published} ->
         {:noreply, put_flash(socket, :error, "Run sudah terbit.")}
+
+      {:error, :unauthorized} ->
+        {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin menerbitkan slip gaji.")}
     end
   end
 
@@ -112,6 +118,9 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
 
       {:error, :negative_amount} ->
         {:noreply, put_flash(socket, :error, "Nominal koreksi tidak boleh negatif.")}
+
+      {:error, :unauthorized} ->
+        {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin mengelola payroll.")}
     end
   end
 
@@ -131,7 +140,10 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
         <:actions>
           <.link navigate={~p"/hr/penggajian"} class="btn btn-ghost">Kembali</.link>
           <button
-            :if={@run.status == "draft"}
+            :if={
+              @run.status == "draft" &&
+                Hris.Authorization.can?(@current_scope.user, "payroll.manage")
+            }
             id="generate-payslips"
             phx-click="generate"
             class="btn btn-primary"
@@ -139,7 +151,10 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
             Generate Slip Draf
           </button>
           <button
-            :if={@run.status == "draft"}
+            :if={
+              @run.status == "draft" &&
+                Hris.Authorization.can?(@current_scope.user, "payroll.publish")
+            }
             id="publish-run"
             phx-click="publish"
             class="btn btn-secondary"
@@ -163,7 +178,11 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
               {entry.employee.name} — {Enum.join(entry.reasons, "; ")}
             </li>
           </ul>
-          <.link navigate={~p"/hr/penggajian/konfigurasi-gaji"} class="link">
+          <.link
+            :if={Hris.Authorization.can?(@current_scope.user, "salary_config.manage")}
+            navigate={~p"/hr/penggajian/konfigurasi-gaji"}
+            class="link"
+          >
             Lengkapi konfigurasi gaji
           </.link>
         </div>
@@ -192,7 +211,10 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
               <td class="font-semibold">{rp(payslip.net_amount)}</td>
               <td>
                 <button
-                  :if={@run.status == "draft"}
+                  :if={
+                    @run.status == "draft" &&
+                      Hris.Authorization.can?(@current_scope.user, "payroll.manage")
+                  }
                   id={"select-payslip-#{payslip.id}"}
                   phx-click="select_payslip"
                   phx-value-id={payslip.id}
@@ -210,7 +232,10 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
       </div>
 
       <div
-        :if={@selected && @run.status == "draft"}
+        :if={
+          @selected && @run.status == "draft" &&
+            Hris.Authorization.can?(@current_scope.user, "payroll.manage")
+        }
         id="correction-panel"
         class="card bg-base-200 p-4 space-y-3"
       >

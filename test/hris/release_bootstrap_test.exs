@@ -32,14 +32,14 @@ defmodule Hris.ReleaseBootstrapTest do
     assert Accounts.get_user_by_email(@email) == nil
   end
 
-  test "dengan secret: membuat akun HR terkonfirmasi yang bisa login password" do
+  test "dengan secret: membuat akun System Admin terkonfirmasi yang bisa login password" do
     System.put_env("BOOTSTRAP_HR_EMAIL", @email)
     System.put_env("BOOTSTRAP_HR_PASSWORD", @password)
 
     log = capture_log([level: :info], fn -> assert :ok = Hris.Release.bootstrap() end)
 
     user = Accounts.get_user_by_email_and_password(@email, @password)
-    assert user.role == "hr"
+    assert user.role.slug == "system_admin"
     assert user.confirmed_at
     assert log =~ @email
     refute log =~ @password
@@ -54,10 +54,10 @@ defmodule Hris.ReleaseBootstrapTest do
 
     assert length(Scheduling.list_shifts()) == 3
     assert Repo.aggregate(Accounts.User, :count) == 1
-    assert Accounts.get_user_by_email_and_password(@email, @password).role == "hr"
+    assert Accounts.get_user_by_email_and_password(@email, @password).role.slug == "system_admin"
   end
 
-  test "user yang sudah ada dinaikkan ke HR dan password di-set dari secret" do
+  test "user yang sudah ada dinaikkan ke System Admin dan password di-set dari secret" do
     {:ok, _user} =
       Accounts.register_user(%{
         email: @email,
@@ -71,7 +71,7 @@ defmodule Hris.ReleaseBootstrapTest do
     assert :ok = Hris.Release.bootstrap()
 
     user = Accounts.get_user_by_email_and_password(@email, @password)
-    assert user.role == "hr"
+    assert user.role.slug == "system_admin"
     assert user.confirmed_at
   end
 end

@@ -92,6 +92,7 @@ defmodule HrisWeb.Router do
       # Antrean cuti tahap 1 (FR-06): login wajib; hanya bawahan
       # langsung user login, ditegakkan relasi atasan di context.
       live "/atasan/cuti", Atasan.LeaveLive.Index, :index
+      live "/users/ganti-password", UserLive.ChangePassword, :edit
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
     end
@@ -105,44 +106,157 @@ defmodule HrisWeb.Router do
     get "/cuti/surat-dokter/:id", DoctorNoteController, :show
   end
 
-  ## HR area (FR-01 s.d. FR-07) — login required, and role must be "hr".
-  ## Enforced server-side via on_mount :require_hr, not just hidden links.
+  ## Area modul HR (Sprint 10 RBAC): setiap halaman di live_session
+  ## sendiri dengan izin modulnya, ditegakkan server-side on_mount
+  ## {:require_permission, ...}. System Admin selalu lolos; HR dan
+  ## role custom sesuai matriks izinnya.
 
   scope "/hr", HrisWeb.Hr do
     pipe_through [:browser, :require_authenticated_user]
 
-    live_session :require_hr,
-      on_mount: [{HrisWeb.UserAuth, :require_authenticated}, {HrisWeb.UserAuth, :require_hr}] do
-      # Dashboard HR (Sprint 9): KPI data asli, require_hr server-side.
+    live_session :require_dashboard,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "dashboard.view"}}
+      ] do
       live "/", DashboardLive.Index, :index
-      live "/karyawan", EmployeeLive.Index, :index
+    end
+
+    live_session :require_employees_create,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "employees.create"}}
+      ] do
       live "/karyawan/baru", EmployeeLive.Form, :new
-      live "/karyawan/:id", EmployeeLive.Show, :show
+    end
+
+    live_session :require_employees_update,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "employees.update"}}
+      ] do
       live "/karyawan/:id/edit", EmployeeLive.Form, :edit
+    end
+
+    live_session :require_employees_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "employees.view"}}
+      ] do
+      live "/karyawan", EmployeeLive.Index, :index
+      live "/karyawan/:id", EmployeeLive.Show, :show
+    end
+
+    live_session :require_departments,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "departments.manage"}}
+      ] do
       live "/departemen", DepartmentLive.Index, :index
       live "/jabatan", PositionLive.Index, :index
-      live "/peran", RoleLive.Index, :index
+    end
+
+    live_session :require_shifts,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "shifts.manage"}}
+      ] do
       live "/shift", ShiftLive.Index, :index
+    end
+
+    live_session :require_schedules,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "schedules.manage"}}
+      ] do
       live "/jadwal", ScheduleLive.Index, :index
+    end
+
+    live_session :require_attendance_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "attendance.view"}}
+      ] do
       live "/absensi", AttendanceLive.Index, :index
+    end
+
+    live_session :require_overtime_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "overtime.view"}}
+      ] do
       live "/lembur", OvertimeLive.Index, :index
+    end
+
+    live_session :require_daily21,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "daily21.view"}}
+      ] do
       live "/harian-21", DailyMonitoringLive.Index, :index
+    end
+
+    live_session :require_leave_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "leave.view"}}
+      ] do
       live "/cuti", LeaveLive.Index, :index
-      # Payroll (FR-07): HR saja, ditegakkan require_hr server-side.
-      live "/penggajian", PayrollLive.Index, :index
+    end
+
+    live_session :require_salary_config,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "salary_config.manage"}}
+      ] do
       live "/penggajian/konfigurasi-gaji", PayrollLive.SalaryConfig, :index
+    end
+
+    live_session :require_payroll_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "payroll.view"}}
+      ] do
+      live "/penggajian", PayrollLive.Index, :index
       live "/penggajian/:id", PayrollLive.Show, :show
-      # Impor karyawan CSV (Sprint 8): HR saja, require_hr server-side.
+    end
+
+    live_session :require_employees_import,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "employees.import"}}
+      ] do
       live "/impor-karyawan", EmployeeImportLive.Index, :index
+    end
+
+    # Rute lama /hr/peran -> Setting Pengguna (Sprint 10).
+    live_session :peran_redirect,
+      on_mount: [{HrisWeb.UserAuth, :require_authenticated}] do
+      live "/peran", RoleLive.Index, :index
     end
   end
 
-  # Unduhan template CSV impor: controller di area HR, ditegakkan plug
-  # :require_hr_user server-side (bukan hanya link disembunyikan).
+  # Unduhan template CSV impor: controller, plug izin server-side.
   scope "/hr", HrisWeb.Hr do
-    pipe_through [:browser, :require_authenticated_user, :require_hr_user]
+    pipe_through [:browser, :require_authenticated_user]
 
     get "/impor-karyawan/template", EmployeeImportController, :template
+  end
+
+  ## Setting (Sprint 10): khusus System Admin, handle semua menu.
+  scope "/", HrisWeb do
+    pipe_through [:browser, :require_authenticated_user]
+
+    live_session :require_system_admin,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, :require_system_admin}
+      ] do
+      live "/setting", SettingLive.Index, :pengguna
+      live "/setting/pengguna", SettingLive.Index, :pengguna
+      live "/setting/peran", SettingLive.Index, :peran
+      live "/setting/audit", SettingLive.Index, :audit
+    end
   end
 
   scope "/", HrisWeb do

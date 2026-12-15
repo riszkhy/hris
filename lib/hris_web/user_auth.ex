@@ -6,6 +6,7 @@ defmodule HrisWeb.UserAuth do
 
   alias Hris.Accounts
   alias Hris.Accounts.Scope
+  alias Hris.Authorization
 
   # Make the remember me cookie valid for 14 days. This should match
   # the session validity setting in UserToken.
@@ -220,7 +221,7 @@ defmodule HrisWeb.UserAuth do
     socket = mount_current_scope(socket, session)
 
     if socket.assigns.current_scope && socket.assigns.current_scope.user do
-      {:cont, socket}
+      {:cont, attach_must_change_password_hook(socket)}
     else
       socket =
         socket
@@ -231,21 +232,41 @@ defmodule HrisWeb.UserAuth do
     end
   end
 
-  # HR-only area (/hr/*, FR-01). Use after :require_authenticated in the
-  # live_session on_mount list. Non-HR roles are redirected server-side,
-  # not merely hidden in navigation.
-  def on_mount(:require_hr, _params, session, socket) do
+  # RBAC Sprint 10: izin per halaman, ditegakkan server-side.
+  # Pakai setelah :require_authenticated di live_session on_mount:
+  #   {HrisWeb.UserAuth, {:require_permission, "employees.view"}}
+  def on_mount({:require_permission, permission}, _params, session, socket) do
     socket = mount_current_scope(socket, session)
     user = socket.assigns.current_scope && socket.assigns.current_scope.user
 
-    if user && user.role == "hr" do
+    if user && Authorization.can?(user, permission) do
       {:cont, socket}
     else
       socket =
         socket
         |> Phoenix.LiveView.put_flash(
           :error,
-          "Halaman ini hanya untuk HR. Peran Anda tidak memiliki akses."
+          "Anda tidak memiliki izin untuk membuka halaman ini."
+        )
+        |> Phoenix.LiveView.redirect(to: ~p"/")
+
+      {:halt, socket}
+    end
+  end
+
+  # Setting khusus System Admin (Sprint 10).
+  def on_mount(:require_system_admin, _params, session, socket) do
+    socket = mount_current_scope(socket, session)
+    user = socket.assigns.current_scope && socket.assigns.current_scope.user
+
+    if user && user.status == "aktif" && Authorization.system_admin?(user) do
+      {:cont, socket}
+    else
+      socket =
+        socket
+        |> Phoenix.LiveView.put_flash(
+          :error,
+          "Setting hanya untuk System Admin."
         )
         |> Phoenix.LiveView.redirect(to: ~p"/")
 
@@ -265,6 +286,30 @@ defmodule HrisWeb.UserAuth do
         |> Phoenix.LiveView.redirect(to: ~p"/users/log-in")
 
       {:halt, socket}
+    end
+  end
+
+  # Password sementara dari admin wajib diganti sebelum menu lain.
+  defp attach_must_change_password_hook(socket) do
+    user = socket.assigns.current_scope && socket.assigns.current_scope.user
+
+    if user && user.must_change_password do
+      Phoenix.LiveView.attach_hook(socket, :must_change_password, :handle_params, fn
+        _params, uri, socket ->
+          if URI.parse(uri).path == "/users/ganti-password" do
+            {:cont, socket}
+          else
+            {:halt,
+             socket
+             |> Phoenix.LiveView.put_flash(
+               :info,
+               "Password sementara wajib diganti dulu sebelum melanjutkan."
+             )
+             |> Phoenix.LiveView.redirect(to: ~p"/users/ganti-password")}
+          end
+      end)
+    else
+      socket
     end
   end
 
@@ -291,32 +336,41 @@ defmodule HrisWeb.UserAuth do
   Plug for routes that require the user to be authenticated.
   """
   def require_authenticated_user(conn, _opts) do
-    if conn.assigns.current_scope && conn.assigns.current_scope.user do
-      conn
-    else
-      conn
-      |> put_flash(:error, "You must log in to access this page.")
-      |> maybe_store_return_to()
-      |> redirect(to: ~p"/users/log-in")
-      |> halt()
+    user = conn.assigns.current_scope && conn.assigns.current_scope.user
+
+    cond do
+      user && user.must_change_password &&
+          conn.request_path not in ["/users/ganti-password", "/users/log-out"] ->
+        conn
+        |> put_flash(:info, "Password sementara wajib diganti dulu sebelum melanjutkan.")
+        |> redirect(to: ~p"/users/ganti-password")
+        |> halt()
+
+      user ->
+        conn
+
+      true ->
+        conn
+        |> put_flash(:error, "You must log in to access this page.")
+        |> maybe_store_return_to()
+        |> redirect(to: ~p"/users/log-in")
+        |> halt()
     end
   end
 
   @doc """
-  Plug versi controller dari `on_mount :require_hr`: hanya peran `hr`.
-
-  Dipakai rute controller di area HR (mis. unduhan template impor
-  karyawan) yang tidak melewati `live_session`. Jalankan setelah
+  Plug izin untuk rute controller (mis. unduhan template impor):
+  `plug :require_permission, "employees.import"` setelah
   `:require_authenticated_user`.
   """
-  def require_hr_user(conn, _opts) do
+  def require_permission(conn, permission) do
     user = conn.assigns.current_scope && conn.assigns.current_scope.user
 
-    if user && user.role == "hr" do
+    if user && Authorization.can?(user, permission) do
       conn
     else
       conn
-      |> put_flash(:error, "Halaman ini hanya untuk HR. Peran Anda tidak memiliki akses.")
+      |> put_flash(:error, "Anda tidak memiliki izin untuk membuka halaman ini.")
       |> redirect(to: ~p"/")
       |> halt()
     end

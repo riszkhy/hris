@@ -9,7 +9,6 @@ defmodule Hris.Release do
   require Logger
 
   alias Hris.Accounts
-  alias Hris.Accounts.User
   alias Hris.Repo
   alias Hris.Scheduling
 
@@ -33,10 +32,10 @@ defmodule Hris.Release do
 
   1. Seed 3 shift produksi (Pagi/Sore/Malam) — yang sudah ada
      tidak diubah/diduplikat.
-  2. Akun HR pertama dari secret `BOOTSTRAP_HR_EMAIL` +
+  2. Akun System Admin pertama dari secret `BOOTSTRAP_HR_EMAIL` +
      `BOOTSTRAP_HR_PASSWORD` (dipasang Riszkhy sendiri di Fly,
      tidak pernah lewat chat): dibuat/dikonfirmasi/dinaikkan ke
-     peran `hr` dengan password dari secret. Tanpa kedua secret,
+     peran `system_admin` (Sprint 10) dengan password dari secret. Tanpa kedua secret,
      langkah ini tidak melakukan apa-apa. Hapus kedua secret
      setelah login pertama berhasil.
 
@@ -49,6 +48,7 @@ defmodule Hris.Release do
     for repo <- repos() do
       {:ok, _, _} =
         Ecto.Migrator.with_repo(repo, fn _repo ->
+          Hris.Roles.seed_builtin!()
           Scheduling.seed_production_shifts!()
           bootstrap_hr()
         end)
@@ -69,7 +69,7 @@ defmodule Hris.Release do
         user -> promote_hr(user, password)
       end
     else
-      Logger.info("bootstrap: BOOTSTRAP_HR_* tidak terpasang, akun HR dilewati")
+      Logger.info("bootstrap: BOOTSTRAP_HR_* tidak terpasang, akun System Admin dilewati")
       :skipped
     end
   end
@@ -82,11 +82,13 @@ defmodule Hris.Release do
              password_confirmation: password
            }),
          {:ok, user} <- confirm_and_promote(user) do
-      Logger.info("bootstrap: akun HR #{user.email} dibuat")
+      Logger.info("bootstrap: akun System Admin #{user.email} dibuat")
       {:ok, user}
     else
       {:error, changeset} ->
-        Logger.error("bootstrap: gagal membuat akun HR #{email}: #{inspect(changeset.errors)}")
+        Logger.error(
+          "bootstrap: gagal membuat akun System Admin #{email}: #{inspect(changeset.errors)}"
+        )
 
         {:error, changeset}
     end
@@ -99,7 +101,7 @@ defmodule Hris.Release do
              password_confirmation: password
            }),
          {:ok, user} <- confirm_and_promote(user) do
-      Logger.info("bootstrap: akun #{user.email} dikonfirmasi dan dinaikkan ke HR")
+      Logger.info("bootstrap: akun #{user.email} dikonfirmasi dan dinaikkan ke System Admin")
       {:ok, user}
     else
       {:error, changeset} ->
@@ -112,9 +114,16 @@ defmodule Hris.Release do
   end
 
   defp confirm_and_promote(user) do
-    with {:ok, user} <- user |> User.confirm_changeset() |> Repo.update() do
-      user |> User.role_changeset(%{role: "hr"}) |> Repo.update()
-    end
+    admin = Hris.Roles.get_role_by_slug!("system_admin")
+
+    user
+    |> Ecto.Changeset.change(%{
+      confirmed_at: user.confirmed_at || DateTime.utc_now(:second),
+      role_id: admin.id,
+      status: "aktif",
+      must_change_password: false
+    })
+    |> Repo.update()
   end
 
   defp present?(value), do: is_binary(value) and String.trim(value) != ""

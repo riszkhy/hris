@@ -178,8 +178,19 @@ defmodule Hris.Payroll do
     |> Repo.preload(payslips: [:employee, corrections: :corrected_by])
   end
 
+  # Catatan RBAC Sprint 10: user nil = panggilan internal/sistem
+  # (test, skrip) dan melewati cek izin; semua jalur UI selalu
+  # mengirim user login sehingga izin ditegakkan di sana.
   @doc "Buat run draf untuk gajian tanggal 25 pada tahun/bulan tersebut."
   def create_run(year, month, user) do
+    if user && not Hris.Authorization.can?(user, "payroll.manage") do
+      {:error, :unauthorized}
+    else
+      do_create_run(year, month, user)
+    end
+  end
+
+  defp do_create_run(year, month, user) do
     period = period_for_payday(year, month)
 
     %Run{}
@@ -217,7 +228,15 @@ defmodule Hris.Payroll do
   """
   def generate_payslips(%Run{status: "published"}, _user), do: {:error, :published}
 
-  def generate_payslips(%Run{} = run, _user) do
+  def generate_payslips(%Run{} = run, user) do
+    if user && not Hris.Authorization.can?(user, "payroll.manage") do
+      {:error, :unauthorized}
+    else
+      do_generate_payslips(run)
+    end
+  end
+
+  defp do_generate_payslips(run) do
     cfg = config()
 
     employees =
@@ -266,6 +285,9 @@ defmodule Hris.Payroll do
     payslips = Repo.all(from p in Payslip, where: p.payroll_run_id == ^run.id)
 
     cond do
+      user && not Hris.Authorization.can?(user, "payroll.publish") ->
+        {:error, :unauthorized}
+
       payslips == [] ->
         {:error, :no_payslips}
 
@@ -294,50 +316,55 @@ defmodule Hris.Payroll do
   def correct_payslip(%Payslip{} = payslip, attrs, user, reason \\ nil) do
     run = Repo.get!(Run, payslip.payroll_run_id)
 
-    if run.status == "published" do
-      {:error, :published}
-    else
-      changes =
-        for field <- @correctable_fields,
-            value = parse_amount(attrs, field),
-            not is_nil(value),
-            value != Map.fetch!(payslip, field) do
-          {field, Map.fetch!(payslip, field), value}
+    cond do
+      user && not Hris.Authorization.can?(user, "payroll.manage") ->
+        {:error, :unauthorized}
+
+      run.status == "published" ->
+        {:error, :published}
+
+      true ->
+        changes =
+          for field <- @correctable_fields,
+              value = parse_amount(attrs, field),
+              not is_nil(value),
+              value != Map.fetch!(payslip, field) do
+            {field, Map.fetch!(payslip, field), value}
+          end
+
+        cond do
+          Enum.any?(changes, fn {_field, _old, new} -> new < 0 end) ->
+            {:error, :negative_amount}
+
+          changes == [] ->
+            {:ok, payslip}
+
+          true ->
+            Repo.transaction(fn ->
+              updated_attrs =
+                changes
+                |> Map.new(fn {field, _old, new} -> {field, new} end)
+                |> recompute_totals(payslip)
+
+              {:ok, updated} = payslip |> Payslip.changeset(updated_attrs) |> Repo.update()
+
+              for {field, old, new} <- changes do
+                {:ok, _} =
+                  %Correction{}
+                  |> Correction.changeset(%{
+                    payslip_id: payslip.id,
+                    field: Atom.to_string(field),
+                    old_value: old,
+                    new_value: new,
+                    reason: reason,
+                    corrected_by_id: user && user.id
+                  })
+                  |> Repo.insert()
+              end
+
+              updated
+            end)
         end
-
-      cond do
-        Enum.any?(changes, fn {_field, _old, new} -> new < 0 end) ->
-          {:error, :negative_amount}
-
-        changes == [] ->
-          {:ok, payslip}
-
-        true ->
-          Repo.transaction(fn ->
-            updated_attrs =
-              changes
-              |> Map.new(fn {field, _old, new} -> {field, new} end)
-              |> recompute_totals(payslip)
-
-            {:ok, updated} = payslip |> Payslip.changeset(updated_attrs) |> Repo.update()
-
-            for {field, old, new} <- changes do
-              {:ok, _} =
-                %Correction{}
-                |> Correction.changeset(%{
-                  payslip_id: payslip.id,
-                  field: Atom.to_string(field),
-                  old_value: old,
-                  new_value: new,
-                  reason: reason,
-                  corrected_by_id: user && user.id
-                })
-                |> Repo.insert()
-            end
-
-            updated
-          end)
-      end
     end
   end
 

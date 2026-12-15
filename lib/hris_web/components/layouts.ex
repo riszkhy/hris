@@ -23,21 +23,21 @@ defmodule HrisWeb.Layouts do
     {"/slip-gaji-saya", "Slip Gaji", "hero-banknotes"}
   ]
 
-  # Menu HR (sidebar desktop + baris scroll mobile), Sprint 9.
-  @hr_menus [
-    {"/hr", "Dashboard", "hero-squares-2x2"},
-    {"/hr/karyawan", "Karyawan", "hero-users"},
-    {"/hr/impor-karyawan", "Impor", "hero-arrow-up-tray"},
-    {"/hr/departemen", "Departemen", "hero-building-office-2"},
-    {"/hr/jabatan", "Jabatan", "hero-briefcase"},
-    {"/hr/peran", "Peran", "hero-key"},
-    {"/hr/shift", "Shift", "hero-clock"},
-    {"/hr/jadwal", "Jadwal", "hero-calendar-days"},
-    {"/hr/absensi", "Absensi", "hero-clipboard-document-check"},
-    {"/hr/lembur", "Lembur", "hero-bolt"},
-    {"/hr/harian-21", "Harian 21", "hero-exclamation-triangle"},
-    {"/hr/cuti", "Cuti", "hero-sun"},
-    {"/hr/penggajian", "Penggajian", "hero-banknotes"}
+  # Menu modul (sidebar desktop + baris scroll mobile), Sprint 9/10:
+  # {path, label, icon, permission} — tampil sesuai izin user.
+  @module_menus [
+    {"/hr", "Dashboard", "hero-squares-2x2", "dashboard.view"},
+    {"/hr/karyawan", "Karyawan", "hero-users", "employees.view"},
+    {"/hr/impor-karyawan", "Impor", "hero-arrow-up-tray", "employees.import"},
+    {"/hr/departemen", "Departemen", "hero-building-office-2", "departments.manage"},
+    {"/hr/jabatan", "Jabatan", "hero-briefcase", "departments.manage"},
+    {"/hr/shift", "Shift", "hero-clock", "shifts.manage"},
+    {"/hr/jadwal", "Jadwal", "hero-calendar-days", "schedules.manage"},
+    {"/hr/absensi", "Absensi", "hero-clipboard-document-check", "attendance.view"},
+    {"/hr/lembur", "Lembur", "hero-bolt", "overtime.view"},
+    {"/hr/harian-21", "Harian 21", "hero-exclamation-triangle", "daily21.view"},
+    {"/hr/cuti", "Cuti", "hero-sun", "leave.view"},
+    {"/hr/penggajian", "Penggajian", "hero-banknotes", "payroll.view"}
   ]
 
   @atasan_menus [
@@ -70,10 +70,11 @@ defmodule HrisWeb.Layouts do
     assigns =
       assigns
       |> assign(:employee_menus, @employee_menus)
-      |> assign(:hr_menus, @hr_menus)
+      |> assign(:module_menus, visible_module_menus(user))
       |> assign(:atasan_menus, @atasan_menus)
       |> assign(:user, user)
       |> assign(:role_menus, role_menus(user))
+      |> assign(:pending_count, pending_count(user))
 
     ~H"""
     <%!-- Sidebar desktop --%>
@@ -90,23 +91,43 @@ defmodule HrisWeb.Layouts do
 
       <nav class="flex-1 overflow-y-auto px-3 pb-4" aria-label="Menu utama">
         <.menu_group
-          :if={@user.role == "hr"}
-          title="HR"
-          menus={@hr_menus}
+          :if={@module_menus != []}
+          title="Modul"
+          menus={@module_menus}
           current_path={@current_path}
         />
         <.menu_group
-          :if={@user.role in ["atasan", "hr"]}
+          :if={show_atasan_menus?(@user)}
           title="Atasan"
           menus={@atasan_menus}
           current_path={@current_path}
         />
+        <div :if={Hris.Authorization.system_admin?(@user)}>
+          <p class="px-2 pt-4 pb-1 text-[11px] font-semibold tracking-widest text-white/50 uppercase">
+            System Admin
+          </p>
+          <.link
+            navigate={~p"/setting/pengguna"}
+            id="sidebar-setting"
+            class={[
+              "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-white/10",
+              menu_active?(@current_path, "/setting") &&
+                "bg-yellow-400 font-semibold text-[#0b3d2e] hover:bg-yellow-400"
+            ]}
+          >
+            <.icon name="hero-cog-6-tooth" class="size-5 shrink-0" />
+            <span>Setting</span>
+            <span :if={@pending_count > 0} class="badge badge-warning badge-sm ms-auto">
+              {@pending_count}
+            </span>
+          </.link>
+        </div>
         <.menu_group title="Saya" menus={employee_sidebar_menus()} current_path={@current_path} />
       </nav>
 
       <div class="border-t border-white/15 px-5 py-3 text-sm">
         <p class="truncate font-medium">{@user.email}</p>
-        <p class="text-white/60 capitalize">{@user.role}</p>
+        <p class="text-white/60">{role_label(@user)}</p>
         <div class="mt-2 flex items-center gap-3">
           <.link href={~p"/users/settings"} class="inline-flex min-h-11 items-center hover:underline">
             Pengaturan
@@ -233,10 +254,40 @@ defmodule HrisWeb.Layouts do
       [{"/lembur-saya", "Lembur Saya", "hero-bolt"}]
   end
 
+  defp visible_module_menus(nil), do: []
+
+  defp visible_module_menus(user) do
+    for {path, label, icon, permission} <- @module_menus,
+        Hris.Authorization.can?(user, permission),
+        do: {path, label, icon}
+  end
+
+  defp show_atasan_menus?(user) do
+    Hris.Authorization.system_admin?(user) ||
+      Hris.Authorization.role_slug(user) in ["atasan", "hr"] ||
+      Hris.Authorization.can?(user, "overtime.view") ||
+      Hris.Authorization.can?(user, "leave.view")
+  end
+
   defp role_menus(nil), do: []
-  defp role_menus(%{role: "hr"}), do: @hr_menus ++ @atasan_menus
-  defp role_menus(%{role: "atasan"}), do: @atasan_menus
-  defp role_menus(_user), do: []
+
+  defp role_menus(user) do
+    menus = visible_module_menus(user)
+    menus = if show_atasan_menus?(user), do: menus ++ @atasan_menus, else: menus
+
+    if Hris.Authorization.system_admin?(user) do
+      menus ++ [{"/setting/pengguna", "Setting", "hero-cog-6-tooth"}]
+    else
+      menus
+    end
+  end
+
+  defp pending_count(user) do
+    if user && Hris.Authorization.system_admin?(user), do: Hris.Setting.pending_count(), else: 0
+  end
+
+  defp role_label(%{role: %Hris.Accounts.Role{name: name}}), do: name
+  defp role_label(_user), do: "-"
 
   # Penanda aktif: exact untuk dashboard /hr, prefix untuk sub-halaman
   # (mis. /hr/karyawan/baru dan /hr/karyawan/3/edit aktif di Karyawan).

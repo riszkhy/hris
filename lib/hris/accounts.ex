@@ -7,6 +7,7 @@ defmodule Hris.Accounts do
   alias Hris.Repo
 
   alias Hris.Accounts.{User, UserToken, UserNotifier}
+  alias Hris.Authorization
 
   ## Database getters
 
@@ -23,7 +24,7 @@ defmodule Hris.Accounts do
 
   """
   def get_user_by_email(email) when is_binary(email) do
-    Repo.get_by(User, email: email)
+    User |> Repo.get_by(email: email) |> Authorization.preload_user()
   end
 
   @doc """
@@ -41,7 +42,7 @@ defmodule Hris.Accounts do
   def get_user_by_email_and_password(email, password)
       when is_binary(email) and is_binary(password) do
     user = Repo.get_by(User, email: email)
-    if User.valid_password?(user, password), do: user
+    if User.valid_password?(user, password), do: Authorization.preload_user(user)
   end
 
   @doc """
@@ -58,7 +59,7 @@ defmodule Hris.Accounts do
       ** (Ecto.NoResultsError)
 
   """
-  def get_user!(id), do: Repo.get!(User, id)
+  def get_user!(id), do: User |> Repo.get!(id) |> Authorization.preload_user()
 
   ## User registration
 
@@ -75,9 +76,30 @@ defmodule Hris.Accounts do
 
   """
   def register_user(attrs) do
-    %User{}
-    |> User.registration_changeset(attrs)
-    |> Repo.insert()
+    Hris.Roles.seed_builtin!()
+    karyawan = Hris.Roles.get_role_by_slug!("karyawan")
+    email = attrs["email"] || attrs[:email]
+
+    Repo.transaction(fn ->
+      # Email yang pernah ditolak boleh daftar ulang: baris ditolak
+      # dihapus (beserta tokennya lewat FK cascade) sebelum insert.
+      if is_binary(email) do
+        Repo.delete_all(from u in User, where: u.email == ^email and u.status == "ditolak")
+      end
+
+      changeset =
+        %User{role_id: karyawan.id, status: "menunggu_persetujuan"}
+        |> User.registration_changeset(attrs)
+
+      case Repo.insert(changeset) do
+        {:ok, user} -> Authorization.preload_user(user)
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
+    end)
+    |> case do
+      {:ok, user} -> {:ok, user}
+      {:error, changeset} -> {:error, changeset}
+    end
   end
 
   @doc """
@@ -172,7 +194,19 @@ defmodule Hris.Accounts do
   def update_user_password(user, attrs) do
     user
     |> User.password_changeset(attrs)
+    |> Ecto.Changeset.put_change(:must_change_password, false)
     |> update_user_and_delete_all_tokens()
+  end
+
+  @doc """
+  Ganti password sendiri dari halaman wajib-ganti (password
+  sementara dari admin). Sesi berjalan dipertahankan.
+  """
+  def change_own_password(user, attrs) do
+    user
+    |> User.password_changeset(attrs)
+    |> Ecto.Changeset.put_change(:must_change_password, false)
+    |> Repo.update()
   end
 
   ## Session
@@ -193,7 +227,14 @@ defmodule Hris.Accounts do
   """
   def get_user_by_session_token(token) do
     {:ok, query} = UserToken.verify_session_token_query(token)
-    Repo.one(query)
+
+    case Repo.one(query) do
+      {%User{status: "aktif"} = user, inserted_at} ->
+        {Authorization.preload_user(user), inserted_at}
+
+      _ ->
+        nil
+    end
   end
 
   @doc """
@@ -230,6 +271,9 @@ defmodule Hris.Accounts do
     {:ok, query} = UserToken.verify_magic_link_token_query(token)
 
     case Repo.one(query) do
+      {%User{status: status}, _token} when status != "aktif" ->
+        {:error, :not_active}
+
       # Prevent session fixation attacks by disallowing magic links for unconfirmed users with password
       {%User{confirmed_at: nil, hashed_password: hash}, _token} when not is_nil(hash) ->
         raise """
@@ -289,29 +333,11 @@ defmodule Hris.Accounts do
     :ok
   end
 
-  ## Role assignment (HR action, FR-01)
+  ## Pengguna (daftar untuk Setting System Admin, Sprint 10)
 
-  @doc "Lists all user accounts, ordered by email. For HR role assignment."
+  @doc "Lists all user accounts, ordered by email, role ter-preload."
   def list_users do
-    Repo.all(from u in User, order_by: [asc: u.email])
-  end
-
-  @doc """
-  Changes `user`'s role on behalf of `actor` (must be HR; enforced by the
-  caller/router). An HR user cannot change their own role, so the last HR
-  cannot accidentally lock everyone out.
-  """
-  def update_user_role(%User{} = actor, %User{} = user, attrs) do
-    if actor.id == user.id do
-      {:error, :cannot_change_own_role}
-    else
-      user |> User.role_changeset(attrs) |> Repo.update()
-    end
-  end
-
-  @doc "Changeset for the HR role-assignment form."
-  def change_user_role(%User{} = user, attrs \\ %{}) do
-    User.role_changeset(user, attrs)
+    Repo.all(from u in User, order_by: [asc: u.email], preload: [:role])
   end
 
   ## Token helper

@@ -10,7 +10,8 @@ defmodule HrisWeb.PageController do
     user = conn.assigns[:current_scope] && conn.assigns.current_scope.user
 
     cond do
-      user && user.role == "hr" -> redirect(conn, to: ~p"/hr")
+      user && user.must_change_password -> redirect(conn, to: ~p"/users/ganti-password")
+      user && Hris.Authorization.can?(user, "dashboard.view") -> redirect(conn, to: ~p"/hr")
       user -> redirect(conn, to: ~p"/beranda-saya")
       true -> redirect(conn, to: ~p"/users/log-in")
     end

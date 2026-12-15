@@ -46,7 +46,7 @@ defmodule HrisWeb.Hr.EmployeeImportLiveTest do
         assert {:error, {:redirect, %{to: "/", flash: flash}}} =
                  live(conn, ~p"/hr/impor-karyawan")
 
-        assert flash["error"] =~ "hanya untuk HR"
+        assert flash["error"] =~ "tidak memiliki izin"
       end
     end
 

@@ -1,6 +1,6 @@
 defmodule HrisWeb.Hr.PayrollLive.SalaryConfig do
   @moduledoc """
-  Konfigurasi gaji per karyawan oleh HR (FR-07), hanya peran `hr`.
+  Konfigurasi gaji per karyawan (FR-07), izin salary_config.manage.
   Kolom kosong = belum diisi (bukan nol); isi 0 bila komponen memang
   tidak ada. Tidak ada angka bawaan/demo.
   """

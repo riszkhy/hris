@@ -3,27 +3,41 @@ defmodule Hris.Accounts.UserRoleTest do
 
   alias Hris.Accounts.User
 
-  test "new users default to karyawan role" do
-    assert %User{}.role == "karyawan"
+  test "user baru default status menunggu persetujuan" do
+    assert %User{}.status == "menunggu_persetujuan"
+    assert %User{}.must_change_password == false
   end
 
-  test "role_changeset accepts hr, atasan, karyawan" do
-    for role <- ~w(hr atasan karyawan) do
-      changeset = User.role_changeset(%User{}, %{role: role})
-      assert changeset.valid?, "expected role #{role} to be valid"
-    end
-  end
-
-  test "role_changeset rejects unknown roles" do
-    changeset = User.role_changeset(%User{}, %{role: "admin"})
+  test "role_id_changeset menerima role_id, menolak kosong" do
+    assert User.role_id_changeset(%User{}, %{role_id: 1}).valid?
+    changeset = User.role_id_changeset(%User{}, %{})
     refute changeset.valid?
-    assert %{role: [_]} = errors_on(changeset)
+    assert %{role_id: [_]} = errors_on(changeset)
   end
 
-  test "registration changeset does not cast role" do
-    changeset =
-      User.email_changeset(%User{}, %{email: "a@example.com", role: "hr"}, validate_unique: false)
+  test "status_changeset hanya status yang dikenal" do
+    for status <- User.statuses() do
+      assert User.status_changeset(%User{}, %{status: status}).valid?
+    end
 
-    assert Ecto.Changeset.get_field(changeset, :role) == "karyawan"
+    refute User.status_changeset(%User{}, %{status: "bebas"}).valid?
+  end
+
+  test "registration changeset tidak cast role/status" do
+    changeset =
+      User.registration_changeset(
+        %User{},
+        %{
+          email: "a@example.com",
+          password: "password-panjang",
+          password_confirmation: "password-panjang",
+          role_id: 999,
+          status: "aktif"
+        },
+        validate_unique: false
+      )
+
+    assert Ecto.Changeset.get_field(changeset, :role_id) == nil
+    assert Ecto.Changeset.get_field(changeset, :status) == "menunggu_persetujuan"
   end
 end

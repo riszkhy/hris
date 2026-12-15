@@ -48,7 +48,7 @@ defmodule HrisWeb.AttendanceLiveTest do
       assert {:error, {:redirect, %{to: "/", flash: flash}}} =
                live(conn_karyawan, ~p"/hr/absensi")
 
-      assert flash["error"] =~ "hanya untuk HR"
+      assert flash["error"] =~ "tidak memiliki izin"
 
       conn_atasan = log_in_user(build_conn(), user_with_role_fixture("atasan"))
 
@@ -262,7 +262,7 @@ defmodule HrisWeb.AttendanceLiveTest do
       assert response(get(conn_hr, path), 200) =~ "selfie-test"
 
       conn_other = log_in_user(build_conn(), user_with_role_fixture("karyawan"))
-      assert response(get(conn_other, path), 403) =~ "hanya untuk HR"
+      assert response(get(conn_other, path), 403) =~ "yang berizin melihat absensi"
 
       assert redirected_to(get(conn, path)) == ~p"/users/log-in"
     end

@@ -29,7 +29,7 @@ defmodule HrisWeb.OvertimeLiveTest do
 
         for path <- [~p"/hr/lembur", ~p"/hr/harian-21"] do
           assert {:error, {:redirect, %{to: "/", flash: flash}}} = live(conn_role, path)
-          assert flash["error"] =~ "hanya untuk HR"
+          assert flash["error"] =~ "tidak memiliki izin"
         end
       end
 

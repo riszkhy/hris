@@ -1,6 +1,6 @@
 defmodule HrisWeb.DoctorNoteController do
   @moduledoc """
-  Sajikan lampiran surat dokter cuti sakit hanya untuk HR dan
+  Sajikan lampiran surat dokter cuti sakit hanya untuk pemegang izin leave.view dan
   karyawan pemiliknya (FR-06), sama seperti selfie check-in.
   File tidak pernah static publik; akses diperiksa server-side di
   sini sebelum byte dikirim dari storage.
@@ -19,7 +19,7 @@ defmodule HrisWeb.DoctorNoteController do
       is_nil(request.attachment_key) ->
         conn |> put_status(:not_found) |> text("Surat dokter tidak ada.")
 
-      user.role == "hr" or request.employee.user_id == user.id ->
+      Hris.Authorization.can?(user, "leave.view") or request.employee.user_id == user.id ->
         case Storage.fetch(request.attachment_key) do
           {:ok, binary, content_type} ->
             conn
@@ -34,7 +34,7 @@ defmodule HrisWeb.DoctorNoteController do
       true ->
         conn
         |> put_status(:forbidden)
-        |> text("Surat dokter hanya untuk HR dan karyawan pemiliknya.")
+        |> text("Surat dokter hanya untuk pemiliknya dan yang berizin melihat cuti.")
     end
   end
 end

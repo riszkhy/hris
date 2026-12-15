@@ -516,6 +516,16 @@ defmodule Hris.Attendance do
   snapshot nilai lama di koreksi). Satu transaksi.
   """
   def approve_correction(%Correction{status: "diajukan"} = correction, hr_user) do
+    if not Hris.Authorization.can?(hr_user, "attendance.correct") do
+      {:error, :unauthorized}
+    else
+      do_approve_correction(correction, hr_user)
+    end
+  end
+
+  def approve_correction(%Correction{}, _hr_user), do: {:error, :already_reviewed}
+
+  defp do_approve_correction(correction, hr_user) do
     Repo.transaction(fn ->
       employee = Repo.get!(Employee, correction.employee_id)
       existing = get_attendance_for(employee.id, correction.attendance_date)
@@ -578,8 +588,6 @@ defmodule Hris.Attendance do
     end)
   end
 
-  def approve_correction(%Correction{}, _hr_user), do: {:error, :already_reviewed}
-
   defp corrected_status(employee_id, correction) do
     assignment = Scheduling.assignment_for_employee_on(employee_id, correction.attendance_date)
 
@@ -591,20 +599,25 @@ defmodule Hris.Attendance do
     end
   end
 
-  @doc "Tolak koreksi (HR) dengan alasan wajib."
+  @doc "Tolak koreksi dengan alasan wajib; butuh izin attendance.correct."
   def reject_correction(%Correction{status: "diajukan"} = correction, hr_user, note) do
-    if is_binary(note) and String.trim(note) != "" do
-      correction
-      |> Correction.changeset(%{
-        status: "ditolak",
-        reviewed_by_id: hr_user.id,
-        reviewed_at: utc_now(),
-        review_note: String.trim(note)
-      })
-      |> Repo.update()
-      |> preload_correction_result()
-    else
-      {:error, :review_note_required}
+    cond do
+      not Hris.Authorization.can?(hr_user, "attendance.correct") ->
+        {:error, :unauthorized}
+
+      is_binary(note) and String.trim(note) != "" ->
+        correction
+        |> Correction.changeset(%{
+          status: "ditolak",
+          reviewed_by_id: hr_user.id,
+          reviewed_at: utc_now(),
+          review_note: String.trim(note)
+        })
+        |> Repo.update()
+        |> preload_correction_result()
+
+      true ->
+        {:error, :review_note_required}
     end
   end
 

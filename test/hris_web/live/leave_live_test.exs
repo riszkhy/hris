@@ -21,7 +21,7 @@ defmodule HrisWeb.LeaveLiveTest do
         conn_role = log_in_user(build_conn(), user_with_role_fixture(role))
 
         assert {:error, {:redirect, %{to: "/", flash: flash}}} = live(conn_role, ~p"/hr/cuti")
-        assert flash["error"] =~ "hanya untuk HR"
+        assert flash["error"] =~ "tidak memiliki izin"
       end
     end
 

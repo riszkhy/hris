@@ -25,12 +25,12 @@ defmodule HrisWeb.Hr.ShiftScheduleLiveTest do
       conn_karyawan = log_in_user(conn, user_with_role_fixture("karyawan"))
 
       assert {:error, {:redirect, %{to: "/", flash: flash}}} = live(conn_karyawan, ~p"/hr/shift")
-      assert flash["error"] =~ "hanya untuk HR"
+      assert flash["error"] =~ "tidak memiliki izin"
 
       conn_atasan = log_in_user(build_conn(), user_with_role_fixture("atasan"))
 
       assert {:error, {:redirect, %{to: "/", flash: flash}}} = live(conn_atasan, ~p"/hr/jadwal")
-      assert flash["error"] =~ "hanya untuk HR"
+      assert flash["error"] =~ "tidak memiliki izin"
     end
   end
 

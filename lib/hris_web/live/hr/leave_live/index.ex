@@ -1,7 +1,7 @@
 defmodule HrisWeb.Hr.LeaveLive.Index do
   @moduledoc """
-  Antrean cuti/izin tahap 2 HR + riwayat (FR-06), hanya peran `hr`
-  (ditegakkan `live_session :require_hr` server-side). Approval HR
+  Antrean cuti/izin tahap 2 HR + riwayat (FR-06), izin leave.view
+  (ditegakkan server-side; approve butuh leave.approve_hr). Approval HR
   cuti tahunan memotong saldo; izin mendadak tanpa atasan langsung
   juga diputuskan di sini dengan penanda.
   """
@@ -73,7 +73,7 @@ defmodule HrisWeb.Hr.LeaveLive.Index do
   defp error_message(:cannot_approve_own),
     do: "Tidak bisa menyetujui/menolak pengajuan sendiri; butuh HR lain."
 
-  defp error_message(:unauthorized), do: "Halaman ini hanya untuk HR."
+  defp error_message(:unauthorized), do: "Anda tidak memiliki izin untuk aksi ini."
 
   defp error_message(:invalid_status),
     do: "Pengajuan ini sudah diproses atau bukan menunggu HR."

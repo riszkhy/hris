@@ -2,7 +2,7 @@ defmodule HrisWeb.Hr.EmployeeImportLive.Index do
   @moduledoc """
   Impor karyawan dari CSV (Sprint 8 — persiapan migrasi Excel).
 
-  HR saja (live_session `:require_hr`, server-side). Alur: unduh
+  Izin employees.import (server-side). Alur: unduh
   template -> unggah CSV -> pratinjau dry-run (tidak menulis database)
   -> pilih penanganan duplikat (lewati/perbarui) -> konfirmasi impor
   -> laporan hasil per baris. Semantik lengkap ada di

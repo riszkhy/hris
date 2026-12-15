@@ -2,7 +2,7 @@ defmodule HrisWeb.Hr.DailyMonitoringLive.Index do
   @moduledoc """
   Panel pemantauan batas 21 hari karyawan Harian (FR-01e).
 
-  Hanya peran `hr` (server-side `require_hr`). Dihitung langsung dari
+  Izin modul terkait ditegakkan server-side (Sprint 10). Dihitung langsung dari
   absensi: hari hadir = `attendance_date` berbeda per bulan kalender.
   Ambang: ≥17 hari mendekati batas, ≥21 melewati batas bulan ini,
   ≥21 bulan ini + bulan sebelumnya risiko konversi PKWTT

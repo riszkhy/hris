@@ -144,21 +144,21 @@ defmodule Hris.EmployeesTest do
     end
   end
 
-  describe "role assignment (Accounts)" do
-    test "HR dapat mengubah peran user lain, tidak dapat mengubah peran sendiri" do
+  describe "role assignment (Setting System Admin)" do
+    test "System Admin mengubah role user lain; HR tidak bisa; role sendiri terkunci" do
+      admin = user_with_role_fixture("system_admin")
       hr = user_with_role_fixture("hr")
       other = user_with_role_fixture("karyawan")
+      atasan = Hris.Roles.get_role_by_slug!("atasan")
 
-      assert {:ok, updated} = Hris.Accounts.update_user_role(hr, other, %{"role" => "atasan"})
-      assert updated.role == "atasan"
+      assert {:error, :unauthorized} =
+               Hris.Setting.change_user_role(hr, other, atasan.id)
+
+      assert {:ok, updated} = Hris.Setting.change_user_role(admin, other, atasan.id)
+      assert updated.role.slug == "atasan"
 
       assert {:error, :cannot_change_own_role} =
-               Hris.Accounts.update_user_role(hr, hr, %{"role" => "karyawan"})
-
-      assert {:error, changeset} =
-               Hris.Accounts.update_user_role(hr, other, %{"role" => "superadmin"})
-
-      assert %{role: ["is invalid"]} = errors_on(changeset)
+               Hris.Setting.change_user_role(admin, admin, atasan.id)
     end
   end
 end
