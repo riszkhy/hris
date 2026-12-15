@@ -7,9 +7,9 @@ primary_region = "sin" # Singapura (terdekat untuk Indonesia)
   dockerfile = "Dockerfile"
 
 [deploy]
-  # Migrasi database dijalankan release sebelum versi baru menerima
-  # trafik (Hris.Release.migrate lewat rel/overlays/bin/migrate).
-  release_command = "/app/bin/migrate"
+  # Tanpa release_command: machine sementaranya kena batas 3 machine
+  # free plan (singharsa + hris + builder). Migrasi dijalankan
+  # bin/server di machine app sebelum server start.
 
 [env]
   PHX_HOST = "hris.fly.dev"

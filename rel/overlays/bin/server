@@ -2,4 +2,11 @@
 set -eu
 
 cd -P -- "$(dirname -- "$0")"
+
+# Migrasi dijalankan di machine app sebelum server start, bukan
+# release_command Fly: release_command butuh machine sementara dan
+# free plan terbatas 3 machine (singharsa + hris + builder).
+# Migrasi Ecto idempoten, aman dijalankan tiap boot (1 machine).
+./hris eval Hris.Release.migrate
+
 PHX_SERVER=true exec ./hris start
