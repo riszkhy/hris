@@ -31,6 +31,11 @@ RUN mix deps.compile
 COPY priv priv
 COPY lib lib
 COPY assets assets
+COPY rel rel
+
+# Overlay bin/server + bin/migrate harus executable di release;
+# mode file bisa hilang saat checkout dari snapshot push.
+RUN chmod +x rel/overlays/bin/server rel/overlays/bin/migrate
 
 # Ikon PWA/favicon tidak disimpan sebagai biner di repo; generate dari
 # kode teks sebelum assets.deploy mendigest priv/static.
@@ -61,6 +66,8 @@ RUN chown nobody /app
 ENV MIX_ENV=prod PHX_SERVER=true PORT=4000
 
 COPY --from=builder --chown=nobody:root /app/_build/prod/rel/hris ./
+
+RUN chmod +x /app/bin/server /app/bin/migrate
 
 USER nobody
 
