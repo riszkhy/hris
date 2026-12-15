@@ -302,6 +302,26 @@ defmodule HrisWeb.UserAuth do
     end
   end
 
+  @doc """
+  Plug versi controller dari `on_mount :require_hr`: hanya peran `hr`.
+
+  Dipakai rute controller di area HR (mis. unduhan template impor
+  karyawan) yang tidak melewati `live_session`. Jalankan setelah
+  `:require_authenticated_user`.
+  """
+  def require_hr_user(conn, _opts) do
+    user = conn.assigns.current_scope && conn.assigns.current_scope.user
+
+    if user && user.role == "hr" do
+      conn
+    else
+      conn
+      |> put_flash(:error, "Halaman ini hanya untuk HR. Peran Anda tidak memiliki akses.")
+      |> redirect(to: ~p"/")
+      |> halt()
+    end
+  end
+
   defp maybe_store_return_to(%{method: "GET"} = conn) do
     put_session(conn, :user_return_to, current_path(conn))
   end

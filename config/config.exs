@@ -79,6 +79,12 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
+# Database zona waktu (tzdata) untuk jadwal Cron Oban Asia/Jakarta di
+# bawah. Autoupdate dimatikan: data zona waktu ikut release, aplikasi
+# produksi tidak mengunduh apa pun saat boot.
+config :elixir, :time_zone_database, Tzdata.TimeZoneDatabase
+config :tzdata, :autoupdate, :disabled
+
 # Configure Oban for background jobs (payroll cut-off reminders,
 # leave carryover expiry, overtime cap checks — SRS §8/§9).
 # Cuti (FR-06): rollover saldo 1 Jan dan kedaluwarsa bawaan 1 Jul.

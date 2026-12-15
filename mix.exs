@@ -10,6 +10,12 @@ defmodule Hris.MixProject do
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps(),
+      releases: [
+        hris: [
+          include_executables_for: [:unix],
+          applications: [runtime_tools: :permanent]
+        ]
+      ],
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader]
     ]
@@ -74,7 +80,10 @@ defmodule Hris.MixProject do
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
-      {:oban, "~> 2.19"}
+      {:oban, "~> 2.19"},
+      # Database zona waktu untuk plugin Cron Oban (Asia/Jakarta);
+      # tanpa ini aplikasi gagal boot di luar mode test.
+      {:tzdata, "~> 1.1"}
     ]
   end
 

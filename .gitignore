@@ -38,3 +38,8 @@ npm-debug.log
 
 # Selfie check-in dev lokal (produksi: object storage S3-compatible)
 /priv/uploads/
+
+# Env lokal — nilai sungguhan tidak pernah di-commit (lihat .env.example)
+/.env
+/.env.*
+!/.env.example

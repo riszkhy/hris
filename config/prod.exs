@@ -14,7 +14,9 @@ config :hris, HrisWeb.Endpoint,
   force_ssl: [
     rewrite_on: [:x_forwarded_proto],
     exclude: [
-      # paths: ["/health"],
+      # Health check internal Fly.io memakai HTTP; jangan dijawab
+      # redirect HTTPS (Sprint 8, lihat HrisWeb.HealthController).
+      paths: ["/health"],
       hosts: ["localhost", "127.0.0.1"]
     ]
   ]

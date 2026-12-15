@@ -1,0 +1,36 @@
+# Fly.io — TEMPLATE persiapan deploy Sprint 8, BELUM deploy.
+# Ganti `app` dan PHX_HOST dengan nama app/domain sungguhan sebelum
+# `fly launch`/`fly deploy` (lihat docs/deploy.md).
+
+app = "hris" # PLACEHOLDER — ganti dengan nama app Fly yang dipilih
+primary_region = "sin" # Singapura (terdekat untuk Indonesia)
+
+[build]
+  dockerfile = "Dockerfile"
+
+[deploy]
+  # Migrasi database dijalankan release sebelum versi baru menerima
+  # trafik (Hris.Release.migrate lewat rel/overlays/bin/migrate).
+  release_command = "/app/bin/migrate"
+
+[env]
+  PHX_HOST = "hris.fly.dev" # PLACEHOLDER — sesuaikan dengan app/domain
+  PORT = "4000"
+
+[http_service]
+  internal_port = 4000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

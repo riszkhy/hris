@@ -101,6 +101,12 @@ defmodule HrisWeb.Layouts do
             </li>
             <li>
               <.link
+                navigate={~p"/hr/impor-karyawan"}
+                class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
+              >Impor</.link>
+            </li>
+            <li>
+              <.link
                 navigate={~p"/hr/departemen"}
                 class="inline-flex min-h-11 items-center rounded px-2 py-2 hover:bg-white/10"
               >Departemen</.link>

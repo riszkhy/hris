@@ -1,0 +1,63 @@
+# HRIS — Dockerfile multi-stage untuk Elixir release (Sprint 8).
+# BELUM pernah di-build: VM pengembangan tidak punya Docker.
+# Sintaks mengikuti pola `mix phx.gen.release --docker` Phoenix 1.8;
+# verifikasi build pertama dilakukan saat deploy (docs/deploy.md).
+
+ARG ELIXIR_VERSION=1.17.3
+ARG OTP_MAJOR=25
+ARG DEBIAN_VERSION=bookworm-slim
+
+# ---- Stage build ----
+FROM elixir:${ELIXIR_VERSION}-otp-${OTP_MAJOR} AS builder
+
+RUN apt-get update -y \
+  && apt-get install -y --no-install-recommends build-essential git \
+  && apt-get clean \
+  && rm -f /var/lib/apt/lists/*_*
+
+WORKDIR /app
+
+RUN mix local.hex --force && mix local.rebar --force
+
+ENV MIX_ENV=prod
+
+# Dependensi dulu supaya layer cache tidak jebol saat kode berubah.
+COPY mix.exs mix.lock ./
+RUN mix deps.get --only prod
+RUN mkdir config
+COPY config/config.exs config/prod.exs config/
+RUN mix deps.compile
+
+COPY priv priv
+COPY lib lib
+COPY assets assets
+
+# Aset (tailwind/esbuild diunduh saat build) lalu compile + release.
+RUN mix assets.setup
+RUN mix compile
+RUN mix assets.deploy
+RUN mix release
+
+# ---- Stage runtime ----
+FROM debian:${DEBIAN_VERSION} AS runner
+
+RUN apt-get update -y \
+  && apt-get install -y --no-install-recommends \
+       libstdc++6 openssl libncurses6 locales ca-certificates \
+  && apt-get clean \
+  && rm -f /var/lib/apt/lists/*_*
+
+# Locale UTF-8 supaya nama karyawan beraksen tidak rusak.
+RUN sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && locale-gen
+ENV LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_ALL=en_US.UTF-8
+
+WORKDIR /app
+RUN chown nobody /app
+
+ENV MIX_ENV=prod PHX_SERVER=true PORT=4000
+
+COPY --from=builder --chown=nobody:root /app/_build/prod/rel/hris ./
+
+USER nobody
+
+CMD ["/app/bin/server"]

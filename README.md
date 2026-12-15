@@ -4,7 +4,10 @@ Aplikasi HRIS untuk perusahaan manufaktur (~100 karyawan): data karyawan,
 shift, absensi (check-in GPS + selfie), lembur, cuti & izin, payroll + slip
 gaji. Menggantikan proses HR yang masih berjalan di Excel.
 
-Status saat ini: **Sprint 7 selesai** (15 Des 2026) — MVP Prioritas 1 + payroll Prioritas 2. Yang sudah ada:
+Status saat ini: **Sprint 7 selesai + persiapan Sprint 8 selesai**
+(15 Des 2026) — MVP Prioritas 1 + payroll Prioritas 2, plus alat
+impor karyawan CSV dan persiapan deploy (belum deploy, data riil
+belum masuk). Yang sudah ada:
 Phoenix LiveView + Tailwind, PostgreSQL + Ecto, Oban, autentikasi
 `phx_gen_auth` (email + password, LiveView) dengan field `role`
 (`hr` / `atasan` / `karyawan`, default `karyawan`), **FR-01 data
@@ -22,7 +25,8 @@ antrean atasan `/atasan/lembur`, antrean HR `/hr/lembur`, panel
 Cuti/Slip Gaji Saya, manifest + service worker), dan **FR-07
 payroll & slip gaji** (context `Hris.Payroll`, HR `/hr/penggajian`,
 konfigurasi gaji `/hr/penggajian/konfigurasi-gaji`, slip karyawan
-`/slip-gaji-saya`). Area HR hanya peran `hr`, ditegakkan
+`/slip-gaji-saya`), dan **impor karyawan CSV** (context
+`Hris.Employees.Import`, HR `/hr/impor-karyawan`). Area HR hanya peran `hr`, ditegakkan
 server-side via `on_mount :require_hr`.
 Seed hanya 3 shift produksi terkonfirmasi (idempoten, tanpa data karyawan
 demo). Rencana sprint: `../files/rencana-sprint-hris-2026-12-14.md`;
@@ -345,6 +349,58 @@ pernah terlihat karyawan. Job Oban pengingat cut-off berjalan
 tanggal 21 pukul 08.00 Asia/Jakarta (awal jendela koreksi 21–25),
 mencatat run draf yang menunggu; belum mengirim notifikasi
 eksternal.
+
+## Impor karyawan CSV & persiapan deploy (Sprint 8)
+
+| Rute | Isi |
+|---|---|
+| `/hr/impor-karyawan` | HR: unduh template, unggah CSV, pratinjau dry-run, pilih penanganan duplikat, impor, laporan hasil (HR saja) |
+| `/hr/impor-karyawan/template` | Template CSV (header saja, tanpa baris contoh; HR saja, plug `require_hr_user`) |
+| `/health` | Health check publik tanpa data untuk Fly.io (200 bila database menjawab, 503 bila tidak) |
+
+Impor hanya menerima CSV (Excel disimpan ulang lewat Save As →
+CSV UTF-8; tidak ada library xlsx). Header:
+`employee_code,name,department,position,status,hire_date,probation_until,contract_until,supervisor_code,email`
+(kolom opsional boleh tidak ada; kolom tak dikenal/header ganda
+menolak seluruh file). Alur: unggah → pratinjau dry-run (tidak
+menulis database; baris valid/duplikat/error + peringatan per baris)
+→ duplikat dilewati (`skip`, data lama tidak diubah) atau diperbarui
+(`update`; kolom opsional kosong tidak menghapus data lama) →
+laporan dibuat/diperbarui/dilewati/gagal per baris. Status
+tetap/kontrak/harian tidak peka huruf besar/kecil; tanggal
+`yyyy-mm-dd` atau `dd/mm/yyyy`; departemen/jabatan dibuat otomatis
+dari nama; `supervisor_code` diselesaikan pass kedua (atasan boleh
+di baris sesudahnya; tidak ditemukan = peringatan, bukan kegagalan);
+`email` hanya mengaitkan akun login yang sudah ada dan belum
+terhubung (tanpa akun/sudah terhubung = peringatan; impor tidak
+membuat akun). Parser CSV tangan menangani field berkuotasi, CRLF,
+dan BOM Excel. Semantik lengkap di moduledoc
+`Hris.Employees.Import`.
+
+Persiapan deploy (belum deploy): `Dockerfile` multi-stage Elixir
+release (belum pernah di-build — VM ini tidak punya Docker;
+`mix release` MIX_ENV=prod terverifikasi lokal termasuk boot,
+`bin/migrate`, dan `GET /health` 200), `.dockerignore`,
+`fly.toml` template (app/PHX_HOST placeholder, region `sin`,
+`release_command` migrasi, health check `/health`),
+`Hris.Release.migrate/0` + `rel/overlays/bin/{server,migrate}`,
+`.env.example` placeholder semua env produksi. Panduan deploy,
+backup/restore, rollback, dan checklist go-live:
+[`docs/deploy.md`](docs/deploy.md); checklist versi dokumen proyek:
+`../files/go-live-hris-2026-12-15.md`. Dokumen UAT:
+`../files/uat-hris-sprint8-2026-12-15.md`; outline pelatihan:
+`../files/pelatihan-hr-hris-2026-12-15.md`.
+
+Dua perbaikan ditemukan saat verifikasi release ini: dependensi
+`tzdata` ditambah (plugin Cron Oban zona Asia/Jakarta membuat
+aplikasi gagal boot di luar mode test tanpanya; autoupdate
+dimatikan), dan Phoenix/LiveView diperbarui ke 1.8.19/1.2.17
+(menutup advisory EEF-CVE-2026-147458 pada LiveView 1.2.16).
+
+Sisa Sprint 8 yang menunggu Riszkhy/perusahaan: file Excel riil +
+impor data sungguhan, UAT manual UAT-01..11 (termasuk HP/lokasi
+pabrik sungguhan), deploy Fly.io pertama, pelatihan terlaksana,
+dan semua nilai TBD di daftar bawah.
 
 ## Menjalankan lokal
 

@@ -29,10 +29,12 @@ defmodule HrisWeb.Router do
     get "/offline", PwaController, :offline
   end
 
-  # Other scopes may use custom stacks.
-  # scope "/api", HrisWeb do
-  #   pipe_through :api
-  # end
+  # Health check Fly.io (Sprint 8): publik, tanpa login, tanpa data.
+  scope "/", HrisWeb do
+    pipe_through :api
+
+    get "/health", HealthController, :show
+  end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development
   if Application.compile_env(:hris, :dev_routes) do
@@ -115,7 +117,17 @@ defmodule HrisWeb.Router do
       live "/penggajian", PayrollLive.Index, :index
       live "/penggajian/konfigurasi-gaji", PayrollLive.SalaryConfig, :index
       live "/penggajian/:id", PayrollLive.Show, :show
+      # Impor karyawan CSV (Sprint 8): HR saja, require_hr server-side.
+      live "/impor-karyawan", EmployeeImportLive.Index, :index
     end
+  end
+
+  # Unduhan template CSV impor: controller di area HR, ditegakkan plug
+  # :require_hr_user server-side (bukan hanya link disembunyikan).
+  scope "/hr", HrisWeb.Hr do
+    pipe_through [:browser, :require_authenticated_user, :require_hr_user]
+
+    get "/impor-karyawan/template", EmployeeImportController, :template
   end
 
   scope "/", HrisWeb do
