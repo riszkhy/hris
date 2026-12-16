@@ -188,7 +188,62 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
         </div>
       </div>
 
-      <div class="overflow-x-auto">
+      <%!-- HP: kartu per slip (poles mobile 16 Des 2026) --%>
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={payslip <- @run.payslips}
+          id={"payslip-mobile-#{payslip.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <p class="font-semibold">{payslip.employee.name}</p>
+          <p class="mt-1 flex flex-wrap gap-1">
+            <span class="badge badge-outline">
+              {Employee.status_label(payslip.employee_status)}
+            </span>
+            <span :if={payslip.incomplete} class="badge badge-error">Incomplete</span>
+          </p>
+          <p :for={warning <- payslip.warnings} class="mt-1 text-sm text-error">{warning}</p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Hadir</dt>
+              <dd>{payslip.attendance_days} hari</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Bruto</dt>
+              <dd>{rp(payslip.gross_amount)}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">BPJS karyawan</dt>
+              <dd>{rp(payslip.bpjs_employee_total)}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">PPh 21 (manual)</dt>
+              <dd>{rp(payslip.pph21_amount)}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Bersih</dt>
+              <dd class="font-semibold">{rp(payslip.net_amount)}</dd>
+            </div>
+          </dl>
+          <button
+            :if={
+              @run.status == "draft" &&
+                Hris.Authorization.can?(@current_scope.user, "payroll.manage")
+            }
+            id={"select-payslip-mobile-#{payslip.id}"}
+            phx-click="select_payslip"
+            phx-value-id={payslip.id}
+            class="btn btn-outline mt-3 min-h-11 w-full"
+          >
+            Koreksi
+          </button>
+        </article>
+        <p :if={@run.payslips == []} id="payslips-empty-mobile" class="text-sm">
+          Belum ada slip. Klik Generate Slip Draf.
+        </p>
+      </div>
+
+      <div class="hidden overflow-x-auto md:block">
         <table class="table" id="payslips">
           <thead>
             <tr>

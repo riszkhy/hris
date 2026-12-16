@@ -76,6 +76,10 @@ defmodule HrisWeb.PayrollLiveTest do
       run = Payroll.list_runs() |> hd()
       slip = Payroll.get_run!(run.id).payslips |> Enum.find(&(&1.employee_id == employee.id))
 
+      # Kartu mobile slip + tombol koreksi suffix -mobile.
+      assert has_element?(view, "#payslip-mobile-#{slip.id}")
+      assert has_element?(view, "#select-payslip-mobile-#{slip.id}")
+
       view |> element("#select-payslip-#{slip.id}") |> render_click()
       assert has_element?(view, "#correction-form")
 

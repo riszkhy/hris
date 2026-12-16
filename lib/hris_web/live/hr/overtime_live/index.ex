@@ -225,28 +225,74 @@ defmodule HrisWeb.Hr.OvertimeLive.Index do
           </div>
         </.form>
 
-        <.table id="overtime-requests" rows={@requests}>
-          <:col :let={r} label="Karyawan">{r.employee.name} ({r.employee.employee_code})</:col>
-          <:col :let={r} label="Rencana">
-            {Attendance.format_jakarta_datetime(r.planned_start_at)} – {Attendance.format_jakarta_datetime(
-              r.planned_end_at
-            )} WIB
-          </:col>
-          <:col :let={r} label="Durasi">{Overtime.format_minutes(Request.planned_minutes(r))}</:col>
-          <:col :let={r} label="Mode/Hari">
-            {Request.rate_mode_label(r.rate_mode)} · {Request.day_type_label(r.day_type)}
-          </:col>
-          <:col :let={r} label="Status">
-            {Request.status_label(r.status)}
-            <span :if={Request.without_supervisor?(r)} class="badge badge-outline">
-              Tanpa atasan
-            </span>
-          </:col>
-          <:col :let={r} label="Alasan">
-            {r.reason}
-            <span :if={r.status == "ditolak"}>(ditolak: {r.rejection_reason})</span>
-          </:col>
-        </.table>
+        <%!-- HP: kartu per pengajuan riwayat (poles mobile 16 Des 2026) --%>
+        <div class="mt-3 space-y-3 md:hidden">
+          <article
+            :for={r <- @requests}
+            id={"overtime-history-mobile-#{r.id}"}
+            class="rounded-box p-4 ring-1 ring-base-300"
+          >
+            <p class="font-semibold">{r.employee.name} ({r.employee.employee_code})</p>
+            <p class="mt-1 flex flex-wrap gap-1">
+              <span class="badge badge-outline">{Request.status_label(r.status)}</span>
+              <span :if={Request.without_supervisor?(r)} class="badge badge-outline">
+                Tanpa atasan
+              </span>
+            </p>
+            <dl class="mt-2 space-y-1 text-sm">
+              <div class="flex gap-2">
+                <dt class="text-base-content/60">Rencana</dt>
+                <dd>
+                  {Attendance.format_jakarta_datetime(r.planned_start_at)} – {Attendance.format_jakarta_datetime(
+                    r.planned_end_at
+                  )} WIB
+                </dd>
+              </div>
+              <div class="flex gap-2">
+                <dt class="text-base-content/60">Durasi</dt>
+                <dd>{Overtime.format_minutes(Request.planned_minutes(r))}</dd>
+              </div>
+              <div class="flex gap-2">
+                <dt class="text-base-content/60">Mode/Hari</dt>
+                <dd>
+                  {Request.rate_mode_label(r.rate_mode)} · {Request.day_type_label(r.day_type)}
+                </dd>
+              </div>
+              <div class="flex gap-2">
+                <dt class="text-base-content/60">Alasan</dt>
+                <dd>
+                  {r.reason}
+                  <span :if={r.status == "ditolak"}>(ditolak: {r.rejection_reason})</span>
+                </dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+
+        <div class="hidden md:block">
+          <.table id="overtime-requests" rows={@requests}>
+            <:col :let={r} label="Karyawan">{r.employee.name} ({r.employee.employee_code})</:col>
+            <:col :let={r} label="Rencana">
+              {Attendance.format_jakarta_datetime(r.planned_start_at)} – {Attendance.format_jakarta_datetime(
+                r.planned_end_at
+              )} WIB
+            </:col>
+            <:col :let={r} label="Durasi">{Overtime.format_minutes(Request.planned_minutes(r))}</:col>
+            <:col :let={r} label="Mode/Hari">
+              {Request.rate_mode_label(r.rate_mode)} · {Request.day_type_label(r.day_type)}
+            </:col>
+            <:col :let={r} label="Status">
+              {Request.status_label(r.status)}
+              <span :if={Request.without_supervisor?(r)} class="badge badge-outline">
+                Tanpa atasan
+              </span>
+            </:col>
+            <:col :let={r} label="Alasan">
+              {r.reason}
+              <span :if={r.status == "ditolak"}>(ditolak: {r.rejection_reason})</span>
+            </:col>
+          </.table>
+        </div>
         <p :if={@requests == []} id="overtime-history-empty" class="text-sm">
           Tidak ada pengajuan lembur pada filter ini.
         </p>

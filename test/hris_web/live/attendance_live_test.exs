@@ -179,6 +179,9 @@ defmodule HrisWeb.AttendanceLiveTest do
       assert html =~ "Karyawan Rekap"
       assert html =~ "Tepat Waktu"
       assert has_element?(view, "#selfie-link-#{attendance.id}")
+      # Kartu mobile rekap + link selfie suffix -mobile.
+      assert has_element?(view, "#attendance-mobile-#{attendance.id}")
+      assert has_element?(view, "#selfie-link-mobile-#{attendance.id}")
     end
 
     test "HR menyetujui koreksi dari antrean, absensi terbuat", %{conn: conn} do

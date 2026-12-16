@@ -183,6 +183,15 @@ defmodule HrisWeb.OvertimeLiveTest do
       assert has_element?(view, "#overtime-request-#{request.id}")
       assert html =~ "Tanpa atasan"
       assert has_element?(view, "#cap-not-configured-warning")
+
+      # Kartu mobile riwayat pengajuan (filter bulan fixture eksplisit).
+      view
+      |> form("#overtime-filter",
+        filter: %{status: "", month: "2026-12", department_id: ""}
+      )
+      |> render_change()
+
+      assert has_element?(view, "#overtime-history-mobile-#{request.id}")
     end
   end
 

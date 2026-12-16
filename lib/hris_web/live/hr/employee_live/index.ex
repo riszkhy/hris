@@ -6,12 +6,16 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
+    employees = Employees.list_employees()
+
     {:ok,
      socket
      |> assign(:page_title, "Data Karyawan")
      |> assign(:departments, Employees.list_departments())
      |> assign(:filter, %{"search" => "", "status" => "", "department_id" => ""})
-     |> stream(:employees, Employees.list_employees())}
+     # List terpisah untuk kartu mobile; stream hanya dirender sekali (tabel desktop).
+     |> assign(:employee_list, employees)
+     |> stream(:employees, employees)}
   end
 
   @impl true
@@ -26,6 +30,7 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
     {:noreply,
      socket
      |> assign(:filter, filter)
+     |> assign(:employee_list, employees)
      |> stream(:employees, employees, reset: true)}
   end
 
@@ -38,6 +43,10 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
       {:noreply,
        socket
        |> put_flash(:info, "Karyawan #{employee.name} dihapus.")
+       |> assign(
+         :employee_list,
+         Enum.reject(socket.assigns.employee_list, &(&1.id == employee.id))
+       )
        |> stream_delete(:employees, employee)}
     else
       {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin menghapus karyawan.")}
@@ -99,46 +108,109 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
         </div>
       </.form>
 
-      <.table id="employees" rows={@streams.employees}>
-        <:col :let={{_id, employee}} label="Nama">
-          <.link navigate={~p"/hr/karyawan/#{employee}"} class="link">{employee.name}</.link>
-        </:col>
-        <:col :let={{_id, employee}} label="Kode">{employee.employee_code}</:col>
-        <:col :let={{_id, employee}} label="Status">
-          <.status_badge status={employee.status} employee={employee} />
-        </:col>
-        <:col :let={{_id, employee}} label="Departemen">
-          {employee.department && employee.department.name}
-        </:col>
-        <:col :let={{_id, employee}} label="Jabatan">
-          {employee.position && employee.position.name}
-        </:col>
-        <:col :let={{_id, employee}} label="Atasan">
-          {employee.supervisor && employee.supervisor.name}
-        </:col>
-        <:col :let={{_id, employee}} label="Aktif">
-          {if employee.active, do: "Ya", else: "Tidak"}
-        </:col>
-        <:action :let={{_id, employee}}>
-          <.link
-            :if={Hris.Authorization.can?(@current_scope.user, "employees.update")}
-            navigate={~p"/hr/karyawan/#{employee}/edit"}
-          >
-            Edit
+      <%!-- HP: kartu per karyawan, aksi mudah disentuh (poles mobile 16 Des 2026) --%>
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={employee <- @employee_list}
+          id={"employee-mobile-#{employee.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <.link navigate={~p"/hr/karyawan/#{employee}"} class="link font-semibold">
+            {employee.name}
           </.link>
-        </:action>
-        <:action :let={{_id, employee}}>
-          <button
-            :if={Hris.Authorization.can?(@current_scope.user, "employees.delete")}
-            phx-click="delete"
-            phx-value-id={employee.id}
-            data-confirm="Hapus karyawan ini?"
-            class="text-error"
-          >
-            Hapus
-          </button>
-        </:action>
-      </.table>
+          <p class="mt-1 flex flex-wrap gap-1">
+            <.status_badge status={employee.status} employee={employee} />
+          </p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Kode</dt>
+              <dd>{employee.employee_code}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Departemen</dt>
+              <dd>{(employee.department && employee.department.name) || "-"}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Jabatan</dt>
+              <dd>{(employee.position && employee.position.name) || "-"}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Atasan</dt>
+              <dd>{(employee.supervisor && employee.supervisor.name) || "-"}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Aktif</dt>
+              <dd>{if employee.active, do: "Ya", else: "Tidak"}</dd>
+            </div>
+          </dl>
+          <div class="mt-3 flex gap-2 border-t border-base-300 pt-3">
+            <.link
+              :if={Hris.Authorization.can?(@current_scope.user, "employees.update")}
+              navigate={~p"/hr/karyawan/#{employee}/edit"}
+              id={"edit-employee-mobile-#{employee.id}"}
+              class="btn btn-outline min-h-11 flex-1"
+            >
+              Edit
+            </.link>
+            <button
+              :if={Hris.Authorization.can?(@current_scope.user, "employees.delete")}
+              id={"delete-employee-mobile-#{employee.id}"}
+              phx-click="delete"
+              phx-value-id={employee.id}
+              data-confirm="Hapus karyawan ini?"
+              class="btn btn-outline btn-error min-h-11 flex-1"
+            >
+              Hapus
+            </button>
+          </div>
+        </article>
+        <p :if={@employee_list == []} class="text-sm text-base-content/60">
+          Tidak ada karyawan yang cocok dengan filter.
+        </p>
+      </div>
+
+      <div class="hidden md:block">
+        <.table id="employees" rows={@streams.employees}>
+          <:col :let={{_id, employee}} label="Nama">
+            <.link navigate={~p"/hr/karyawan/#{employee}"} class="link">{employee.name}</.link>
+          </:col>
+          <:col :let={{_id, employee}} label="Kode">{employee.employee_code}</:col>
+          <:col :let={{_id, employee}} label="Status">
+            <.status_badge status={employee.status} employee={employee} />
+          </:col>
+          <:col :let={{_id, employee}} label="Departemen">
+            {employee.department && employee.department.name}
+          </:col>
+          <:col :let={{_id, employee}} label="Jabatan">
+            {employee.position && employee.position.name}
+          </:col>
+          <:col :let={{_id, employee}} label="Atasan">
+            {employee.supervisor && employee.supervisor.name}
+          </:col>
+          <:col :let={{_id, employee}} label="Aktif">
+            {if employee.active, do: "Ya", else: "Tidak"}
+          </:col>
+          <:action :let={{_id, employee}}>
+            <.link
+              :if={Hris.Authorization.can?(@current_scope.user, "employees.update")}
+              navigate={~p"/hr/karyawan/#{employee}/edit"}
+            >
+              Edit
+            </.link>
+          </:action>
+          <:action :let={{_id, employee}}>
+            <button
+              :if={Hris.Authorization.can?(@current_scope.user, "employees.delete")}
+              phx-click="delete"
+              phx-value-id={employee.id}
+              data-confirm="Hapus karyawan ini?"
+              class="text-error"
+            >
+              Hapus
+            </button>
+          </:action>
+        </.table>
+      </div>
     </Layouts.app>
     """
   end

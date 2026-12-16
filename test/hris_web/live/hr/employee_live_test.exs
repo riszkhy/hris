@@ -108,12 +108,18 @@ defmodule HrisWeb.Hr.EmployeeLiveTest do
 
       {:ok, index, _html} = live(conn, ~p"/hr/karyawan")
 
+      # Kartu mobile (poles 16 Des 2026) + aksi sentuh, ID suffix -mobile.
+      assert has_element?(index, "#employee-mobile-#{employee.id}")
+      assert has_element?(index, "#edit-employee-mobile-#{employee.id}")
+      assert has_element?(index, "#delete-employee-mobile-#{employee.id}")
+
       _html =
         index
         |> element("#employees-#{employee.id} button", "Hapus")
         |> render_click()
 
       refute has_element?(index, "#employees-#{employee.id}")
+      refute has_element?(index, "#employee-mobile-#{employee.id}")
       assert Employees.list_employees() == []
     end
 

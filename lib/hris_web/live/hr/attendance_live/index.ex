@@ -167,30 +167,82 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
         </div>
       </.form>
 
-      <.table id="attendance-recap" rows={@recap}>
-        <:col :let={a} label="Karyawan">{a.employee.name} ({a.employee.employee_code})</:col>
-        <:col :let={a} label="Tanggal">{Calendar.strftime(a.attendance_date, "%d/%m/%Y")}</:col>
-        <:col :let={a} label="Shift">{if a.shift, do: a.shift.name, else: "-"}</:col>
-        <:col :let={a} label="Check-in">{Attendance.format_jakarta_time(a.check_in_at)}</:col>
-        <:col :let={a} label="Check-out">{Attendance.format_jakarta_time(a.check_out_at)}</:col>
-        <:col :let={a} label="Status">
-          {Hris.Attendance.Attendance.status_label(a.status)}
-          <span :if={a.corrected_at} class="badge badge-outline">Dikoreksi HR</span>
-        </:col>
-        <:col :let={a} label="GPS">{Hris.Attendance.Attendance.gps_status_label(a.gps_status)}</:col>
-        <:col :let={a} label="Selfie">
+      <%!-- HP: kartu per baris rekap (poles mobile 16 Des 2026) --%>
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={a <- @recap}
+          id={"attendance-mobile-#{a.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <p class="font-semibold">{a.employee.name} ({a.employee.employee_code})</p>
+          <p class="mt-1 flex flex-wrap gap-1">
+            <span class="badge badge-outline">
+              {Hris.Attendance.Attendance.status_label(a.status)}
+            </span>
+            <span :if={a.corrected_at} class="badge badge-outline">Dikoreksi HR</span>
+          </p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Tanggal</dt>
+              <dd>{Calendar.strftime(a.attendance_date, "%d/%m/%Y")}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Shift</dt>
+              <dd>{if a.shift, do: a.shift.name, else: "-"}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Check-in</dt>
+              <dd>{Attendance.format_jakarta_time(a.check_in_at)}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Check-out</dt>
+              <dd>{Attendance.format_jakarta_time(a.check_out_at)}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">GPS</dt>
+              <dd>{Hris.Attendance.Attendance.gps_status_label(a.gps_status)}</dd>
+            </div>
+          </dl>
           <.link
             :if={a.selfie_key}
             href={~p"/absensi/selfie/#{a.id}"}
             target="_blank"
-            class="link"
-            id={"selfie-link-#{a.id}"}
+            class="btn btn-outline mt-3 min-h-11 w-full"
+            id={"selfie-link-mobile-#{a.id}"}
           >
             Lihat selfie
           </.link>
-          <span :if={!a.selfie_key}>-</span>
-        </:col>
-      </.table>
+        </article>
+      </div>
+
+      <div class="hidden md:block">
+        <.table id="attendance-recap" rows={@recap}>
+          <:col :let={a} label="Karyawan">{a.employee.name} ({a.employee.employee_code})</:col>
+          <:col :let={a} label="Tanggal">{Calendar.strftime(a.attendance_date, "%d/%m/%Y")}</:col>
+          <:col :let={a} label="Shift">{if a.shift, do: a.shift.name, else: "-"}</:col>
+          <:col :let={a} label="Check-in">{Attendance.format_jakarta_time(a.check_in_at)}</:col>
+          <:col :let={a} label="Check-out">{Attendance.format_jakarta_time(a.check_out_at)}</:col>
+          <:col :let={a} label="Status">
+            {Hris.Attendance.Attendance.status_label(a.status)}
+            <span :if={a.corrected_at} class="badge badge-outline">Dikoreksi HR</span>
+          </:col>
+          <:col :let={a} label="GPS">
+            {Hris.Attendance.Attendance.gps_status_label(a.gps_status)}
+          </:col>
+          <:col :let={a} label="Selfie">
+            <.link
+              :if={a.selfie_key}
+              href={~p"/absensi/selfie/#{a.id}"}
+              target="_blank"
+              class="link"
+              id={"selfie-link-#{a.id}"}
+            >
+              Lihat selfie
+            </.link>
+            <span :if={!a.selfie_key}>-</span>
+          </:col>
+        </.table>
+      </div>
       <p :if={@recap == []} id="recap-empty" class="text-sm">
         Tidak ada absensi pada filter ini.
       </p>
