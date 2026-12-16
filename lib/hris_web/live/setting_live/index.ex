@@ -271,7 +271,23 @@ defmodule HrisWeb.SettingLive.Index do
     ~H"""
     <section :if={@pending != []} id="pending-registrations" class="mt-4">
       <h2 class="text-lg font-semibold">Antrean persetujuan registrasi ({length(@pending)})</h2>
-      <div class="overflow-x-auto">
+
+      <%!-- HP: kartu per pendaftar, form full-width (poles mobile 16 Des 2026) --%>
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={user <- @pending}
+          id={"pending-mobile-#{user.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <p class="font-semibold break-all">{user.email}</p>
+          <p class="text-sm text-base-content/60">
+            Daftar {Calendar.strftime(user.inserted_at, "%d/%m/%Y %H:%M")}
+          </p>
+          <.approve_form user={user} roles={@roles} employees={@employees} suffix="-mobile" />
+        </article>
+      </div>
+
+      <div class="hidden overflow-x-auto md:block">
         <table class="table">
           <thead>
             <tr>
@@ -283,39 +299,7 @@ defmodule HrisWeb.SettingLive.Index do
               <td>{user.email}</td>
               <td>{Calendar.strftime(user.inserted_at, "%d/%m/%Y %H:%M")}</td>
               <td colspan="3">
-                <.form
-                  for={%{}}
-                  as={:approve}
-                  id={"approve-form-#{user.id}"}
-                  phx-submit="approve"
-                  class="flex flex-wrap items-end gap-2"
-                >
-                  <input type="hidden" name="user_id" value={user.id} />
-                  <.input
-                    name="role_id"
-                    type="select"
-                    label="Role"
-                    value={user.role_id}
-                    options={role_options(@roles)}
-                  />
-                  <.input
-                    name="employee_id"
-                    type="select"
-                    label="Karyawan (opsional)"
-                    value=""
-                    options={employee_options(@employees)}
-                  />
-                  <.button variant="primary" class="min-h-11">Setujui</.button>
-                  <button
-                    type="button"
-                    class="btn btn-error btn-outline min-h-11"
-                    phx-click="reject"
-                    phx-value-id={user.id}
-                    data-confirm="Tolak pendaftaran ini?"
-                  >
-                    Tolak
-                  </button>
-                </.form>
+                <.approve_form user={user} roles={@roles} employees={@employees} suffix="" />
               </td>
             </tr>
           </tbody>
@@ -330,25 +314,35 @@ defmodule HrisWeb.SettingLive.Index do
         as={:user}
         id="create-user-form"
         phx-submit="create_user"
-        class="mt-2 flex flex-wrap items-end gap-2"
+        class="mt-2 grid gap-2 sm:flex sm:flex-wrap sm:items-end"
       >
-        <.input name="user[email]" value="" type="email" label="Email" required />
-        <.input name="user[password]" value="" type="password" label="Password sementara" required />
-        <.input
-          name="user[role_id]"
-          value=""
-          type="select"
-          label="Role"
-          options={role_options(@roles)}
-        />
-        <.input
-          name="user[employee_id]"
-          type="select"
-          label="Karyawan (opsional)"
-          value=""
-          options={employee_options(@employees)}
-        />
-        <.button variant="primary" class="min-h-11">Buat akun</.button>
+        <div class="w-full sm:w-auto">
+          <.input name="user[email]" value="" type="email" label="Email" required />
+        </div>
+        <div class="w-full sm:w-auto">
+          <.input name="user[password]" value="" type="password" label="Password sementara" required />
+        </div>
+        <div class="w-full sm:w-auto">
+          <.input
+            name="user[role_id]"
+            value=""
+            type="select"
+            label="Role"
+            options={role_options(@roles)}
+          />
+        </div>
+        <div class="w-full sm:w-auto">
+          <.input
+            name="user[employee_id]"
+            type="select"
+            label="Karyawan (opsional)"
+            value=""
+            options={employee_options(@employees)}
+          />
+        </div>
+        <.button variant="primary" class="btn btn-primary min-h-11 w-full sm:w-auto">
+          Buat akun
+        </.button>
       </.form>
       <p class="mt-1 text-sm text-base-content/60">
         Password sementara wajib diganti pengguna saat login pertama.
@@ -362,26 +356,83 @@ defmodule HrisWeb.SettingLive.Index do
         as={:filter}
         id="user-filter-form"
         phx-change="filter"
-        class="mt-2 flex flex-wrap items-end gap-2"
+        class="mt-2 grid gap-2 sm:flex sm:flex-wrap sm:items-end"
       >
-        <.input name="filter[search]" value={@filter["search"]} label="Cari email" />
-        <.input
-          name="filter[role_id]"
-          type="select"
-          label="Role"
-          value={@filter["role_id"]}
-          options={[{"Semua role", ""} | role_options(@roles)]}
-        />
-        <.input
-          name="filter[status]"
-          type="select"
-          label="Status"
-          value={@filter["status"]}
-          options={[{"Semua status", ""} | Enum.map(User.statuses(), &{User.status_label(&1), &1})]}
-        />
+        <div class="w-full sm:w-auto">
+          <.input name="filter[search]" value={@filter["search"]} label="Cari email" />
+        </div>
+        <div class="w-full sm:w-auto">
+          <.input
+            name="filter[role_id]"
+            type="select"
+            label="Role"
+            value={@filter["role_id"]}
+            options={[{"Semua role", ""} | role_options(@roles)]}
+          />
+        </div>
+        <div class="w-full sm:w-auto">
+          <.input
+            name="filter[status]"
+            type="select"
+            label="Status"
+            value={@filter["status"]}
+            options={[{"Semua status", ""} | Enum.map(User.statuses(), &{User.status_label(&1), &1})]}
+          />
+        </div>
       </.form>
 
-      <div class="overflow-x-auto">
+      <%!-- HP: kartu per pengguna, form aksi bertumpuk full-width --%>
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={user <- @users}
+          id={"user-mobile-#{user.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <p class="font-semibold break-all">{user.email}</p>
+          <p class="mt-1 flex flex-wrap gap-1">
+            <span class="badge badge-outline">{user.role.name}</span>
+            <span class="badge badge-ghost">{User.status_label(user.status)}</span>
+            <span :if={user.must_change_password} class="badge badge-warning badge-sm">
+              wajib ganti password
+            </span>
+            <span :if={!user.confirmed_at} class="badge badge-ghost badge-sm">
+              belum terkonfirmasi
+            </span>
+          </p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Karyawan</dt>
+              <dd>{user.employee_name || "-"}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Dibuat</dt>
+              <dd>{Calendar.strftime(user.inserted_at, "%d/%m/%Y")}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Login terakhir</dt>
+              <dd>
+                {if @last_logins[user.id],
+                  do: Calendar.strftime(@last_logins[user.id], "%d/%m/%Y %H:%M"),
+                  else: "belum pernah"}
+              </dd>
+            </div>
+          </dl>
+          <div class="mt-3 border-t border-base-300 pt-3">
+            <.user_actions
+              user={user}
+              roles={@roles}
+              employees={@employees}
+              current_user_id={@current_scope.user.id}
+              suffix="-mobile"
+            />
+          </div>
+        </article>
+        <p :if={@users == []} class="text-sm text-base-content/60">
+          Tidak ada pengguna yang cocok dengan filter.
+        </p>
+      </div>
+
+      <div class="hidden overflow-x-auto md:block">
         <table class="table" id="users-table">
           <thead>
             <tr>
@@ -407,80 +458,167 @@ defmodule HrisWeb.SettingLive.Index do
                   else: "belum pernah"}
               </td>
               <td>
-                <div class="flex flex-wrap items-end gap-2">
-                  <.form
-                    for={%{}}
-                    as={:role_change}
-                    id={"role-form-#{user.id}"}
-                    phx-submit="change_role"
-                    class="flex items-end gap-1"
-                  >
-                    <input type="hidden" name="user_id" value={user.id} />
-                    <.input
-                      name="role_id"
-                      type="select"
-                      label="Role"
-                      value={user.role_id}
-                      options={role_options(@roles)}
-                      disabled={user.id == @current_scope.user.id}
-                    />
-                    <.button class="min-h-11" disabled={user.id == @current_scope.user.id}>Simpan</.button>
-                  </.form>
-                  <.form
-                    for={%{}}
-                    as={:link}
-                    id={"link-form-#{user.id}"}
-                    phx-submit="link_employee"
-                    class="flex items-end gap-1"
-                  >
-                    <input type="hidden" name="user_id" value={user.id} />
-                    <.input
-                      name="employee_id"
-                      type="select"
-                      label="Karyawan"
-                      value={linked_employee_id(@employees, user)}
-                      options={employee_options(@employees)}
-                    />
-                    <.button class="min-h-11">Tautkan</.button>
-                  </.form>
-                  <.form
-                    for={%{}}
-                    as={:reset}
-                    id={"reset-form-#{user.id}"}
-                    phx-submit="reset_password"
-                    class="flex items-end gap-1"
-                  >
-                    <input type="hidden" name="user_id" value={user.id} />
-                    <.input name="password" value="" type="password" label="Password sementara baru" />
-                    <.button class="min-h-11" disabled={user.id == @current_scope.user.id}>Reset</.button>
-                  </.form>
-                  <.button
-                    :if={user.status == "aktif"}
-                    class="btn btn-error btn-outline min-h-11"
-                    phx-click="set_status"
-                    phx-value-id={user.id}
-                    phx-value-status="nonaktif"
-                    disabled={user.id == @current_scope.user.id}
-                    data-confirm="Nonaktifkan akun ini? Sesi aktifnya diputus."
-                  >
-                    Nonaktifkan
-                  </.button>
-                  <.button
-                    :if={user.status == "nonaktif"}
-                    class="btn btn-success btn-outline min-h-11"
-                    phx-click="set_status"
-                    phx-value-id={user.id}
-                    phx-value-status="aktif"
-                  >
-                    Aktifkan
-                  </.button>
-                </div>
+                <.user_actions
+                  user={user}
+                  roles={@roles}
+                  employees={@employees}
+                  current_user_id={@current_scope.user.id}
+                  suffix=""
+                />
               </td>
             </tr>
           </tbody>
         </table>
       </div>
     </section>
+    """
+  end
+
+  # Form persetujuan registrasi; suffix membedakan ID versi kartu HP
+  # ("-mobile") dari tabel desktop ("") agar tidak ada ID duplikat.
+  attr :user, :map, required: true
+  attr :roles, :list, required: true
+  attr :employees, :list, required: true
+  attr :suffix, :string, default: ""
+
+  defp approve_form(assigns) do
+    ~H"""
+    <.form
+      for={%{}}
+      as={:approve}
+      id={"approve-form-#{@user.id}#{@suffix}"}
+      phx-submit="approve"
+      class="mt-3 flex flex-col gap-2 md:mt-0 md:flex-row md:flex-wrap md:items-end"
+    >
+      <input type="hidden" name="user_id" value={@user.id} />
+      <div class="w-full md:w-auto">
+        <.input
+          name="role_id"
+          type="select"
+          label="Role"
+          value={@user.role_id}
+          options={role_options(@roles)}
+        />
+      </div>
+      <div class="w-full md:w-auto">
+        <.input
+          name="employee_id"
+          type="select"
+          label="Karyawan (opsional)"
+          value=""
+          options={employee_options(@employees)}
+        />
+      </div>
+      <.button variant="primary" class="btn btn-primary min-h-11 w-full md:w-auto">
+        Setujui
+      </.button>
+      <button
+        type="button"
+        class="btn btn-error btn-outline min-h-11 w-full md:w-auto"
+        phx-click="reject"
+        phx-value-id={@user.id}
+        data-confirm="Tolak pendaftaran ini?"
+      >
+        Tolak
+      </button>
+    </.form>
+    """
+  end
+
+  # Form aksi per pengguna (ganti role, tautkan karyawan, reset
+  # password, aktif/nonaktif); bertumpuk full-width di HP.
+  attr :user, :map, required: true
+  attr :roles, :list, required: true
+  attr :employees, :list, required: true
+  attr :current_user_id, :integer, required: true
+  attr :suffix, :string, default: ""
+
+  defp user_actions(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end md:gap-2">
+      <.form
+        for={%{}}
+        as={:role_change}
+        id={"role-form-#{@user.id}#{@suffix}"}
+        phx-submit="change_role"
+        class="flex flex-col gap-1 md:flex-row md:items-end"
+      >
+        <input type="hidden" name="user_id" value={@user.id} />
+        <div class="w-full md:w-auto">
+          <.input
+            name="role_id"
+            type="select"
+            label="Role"
+            value={@user.role_id}
+            options={role_options(@roles)}
+            disabled={@user.id == @current_user_id}
+          />
+        </div>
+        <.button
+          class="btn btn-primary btn-soft min-h-11 w-full md:w-auto"
+          disabled={@user.id == @current_user_id}
+        >
+          Simpan
+        </.button>
+      </.form>
+      <.form
+        for={%{}}
+        as={:link}
+        id={"link-form-#{@user.id}#{@suffix}"}
+        phx-submit="link_employee"
+        class="flex flex-col gap-1 md:flex-row md:items-end"
+      >
+        <input type="hidden" name="user_id" value={@user.id} />
+        <div class="w-full md:w-auto">
+          <.input
+            name="employee_id"
+            type="select"
+            label="Karyawan"
+            value={linked_employee_id(@employees, @user)}
+            options={employee_options(@employees)}
+          />
+        </div>
+        <.button class="btn btn-primary btn-soft min-h-11 w-full md:w-auto">Tautkan</.button>
+      </.form>
+      <.form
+        for={%{}}
+        as={:reset}
+        id={"reset-form-#{@user.id}#{@suffix}"}
+        phx-submit="reset_password"
+        class="flex flex-col gap-1 md:flex-row md:items-end"
+      >
+        <input type="hidden" name="user_id" value={@user.id} />
+        <div class="w-full md:w-auto">
+          <.input name="password" value="" type="password" label="Password sementara baru" />
+        </div>
+        <.button
+          class="btn btn-primary btn-soft min-h-11 w-full md:w-auto"
+          disabled={@user.id == @current_user_id}
+        >
+          Reset
+        </.button>
+      </.form>
+      <.button
+        :if={@user.status == "aktif"}
+        class="btn btn-error btn-outline min-h-11 w-full md:w-auto"
+        phx-click="set_status"
+        phx-value-id={@user.id}
+        phx-value-status="nonaktif"
+        disabled={@user.id == @current_user_id}
+        data-confirm="Nonaktifkan akun ini? Sesi aktifnya diputus."
+      >
+        Nonaktifkan
+      </.button>
+      <.button
+        :if={@user.status == "nonaktif"}
+        class="btn btn-success btn-outline min-h-11 w-full md:w-auto"
+        phx-click="set_status"
+        phx-value-id={@user.id}
+        phx-value-status="aktif"
+      >
+        Aktifkan
+      </.button>
+    </div>
     """
   end
 
@@ -584,7 +722,38 @@ defmodule HrisWeb.SettingLive.Index do
     ~H"""
     <section class="mt-4">
       <h2 class="text-lg font-semibold">Audit perubahan Setting</h2>
-      <div class="overflow-x-auto">
+
+      <%!-- HP: kartu ringkas per catatan audit --%>
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={log <- @audit_logs}
+          id={"audit-mobile-#{log.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <p class="flex flex-wrap items-center gap-2">
+            <span class="badge badge-outline">{log.action}</span>
+            <span class="text-sm text-base-content/60">
+              {Calendar.strftime(log.inserted_at, "%d/%m/%Y %H:%M")}
+            </span>
+          </p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Pelaku</dt>
+              <dd class="break-all">{log.actor && log.actor.email}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Target</dt>
+              <dd class="break-all">{log.target}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Detail</dt>
+              <dd class="break-words text-xs">{format_detail(log.detail)}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+
+      <div class="hidden overflow-x-auto md:block">
         <table class="table" id="audit-table">
           <thead>
             <tr>

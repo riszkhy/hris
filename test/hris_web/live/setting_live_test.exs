@@ -23,7 +23,7 @@ defmodule HrisWeb.SettingLiveTest do
   test "System Admin melihat tab, antrean, matriks, audit; menu Setting tampil", %{conn: conn} do
     admin = user_with_role_fixture("system_admin")
 
-    {:ok, _pending} =
+    {:ok, pending} =
       Accounts.register_user(%{
         email: "antre@example.com",
         password: "password-pendaftar",
@@ -38,6 +38,12 @@ defmodule HrisWeb.SettingLiveTest do
     assert has_element?(view, "#sidebar-setting")
     assert has_element?(view, "#create-user-form")
     assert has_element?(view, "#users-table")
+    # Poles mobile: kartu HP berdampingan tabel desktop, ID tidak duplikat
+    assert has_element?(view, "#pending-mobile-#{pending.id}")
+    assert has_element?(view, "#approve-form-#{pending.id}-mobile")
+    assert has_element?(view, "#user-mobile-#{admin.id}")
+    assert has_element?(view, "#role-form-#{admin.id}-mobile")
+    assert has_element?(view, "#reset-form-#{admin.id}-mobile")
 
     {:ok, view, html} = live(conn, ~p"/setting/peran")
     assert html =~ "System Admin"
