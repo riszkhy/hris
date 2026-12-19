@@ -110,3 +110,24 @@ window.addEventListener("appinstalled", () => {
   const button = document.getElementById("pwa-install-btn")
   if (button) button.hidden = true
 })
+
+// Sidebar collapse (desktop): toggle html[data-sidebar], simpan di
+// localStorage, sinkronkan aria-expanded/label tombol. CSS yang
+// mengatur lebar + label; konten melebar mengikuti flex panel.
+const syncSidebarToggle = () => {
+  const button = document.getElementById("sidebar-toggle")
+  if (!button) return
+  const collapsed = document.documentElement.getAttribute("data-sidebar") === "collapsed"
+  button.setAttribute("aria-expanded", String(!collapsed))
+  button.setAttribute("aria-label", collapsed ? "Lebarkan sidebar" : "Ciutkan sidebar")
+}
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("#sidebar-toggle")) return
+  const collapsed = document.documentElement.getAttribute("data-sidebar") === "collapsed"
+  const next = collapsed ? "expanded" : "collapsed"
+  document.documentElement.setAttribute("data-sidebar", next)
+  try { localStorage.setItem("hris:sidebar", next) } catch (_e) {}
+  syncSidebarToggle()
+})
+window.addEventListener("phx:page-loading-stop", syncSidebarToggle)
+syncSidebarToggle()

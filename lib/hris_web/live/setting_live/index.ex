@@ -461,7 +461,7 @@ defmodule HrisWeb.SettingLive.Index do
         <table class="table" id="users-table">
           <thead>
             <tr>
-              <th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+              <th class="min-w-[16rem] text-xs font-semibold uppercase tracking-wide text-base-content/60">
                 Email
               </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
                 Role
@@ -480,7 +480,7 @@ defmodule HrisWeb.SettingLive.Index do
           </thead>
           <tbody>
             <tr :for={user <- @users} class="align-top" id={"user-#{user.id}"}>
-              <td class="break-all">
+              <td class="min-w-[16rem] break-all">
                 {user.email}
                 <span
                   :if={user.must_change_password}

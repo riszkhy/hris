@@ -62,6 +62,15 @@ defmodule HrisWeb.Hr.DashboardLiveTest do
 
     assert html =~ "Dashboard HR"
     assert has_element?(view, "#app-sidebar")
+    # Sidebar menyatu panel + bisa di-collapse (19 Des 2026).
+    assert has_element?(view, "#app-panel #app-sidebar")
+
+    assert has_element?(
+             view,
+             "#sidebar-toggle[aria-expanded='true'][aria-controls='app-sidebar']"
+           )
+
+    assert has_element?(view, "#app-sidebar .sidebar-label", "Karyawan")
     assert has_element?(view, "#kpi-karyawan-aktif", "2")
     assert has_element?(view, "#kpi-hadir-hari-ini", "2")
     assert has_element?(view, "#kpi-terlambat-hari-ini", "1")

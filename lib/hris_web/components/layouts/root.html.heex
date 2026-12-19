@@ -31,6 +31,11 @@
             document.documentElement.setAttribute("data-theme-source", "user");
           }
         };
+        // Sidebar collapse: terapkan sebelum paint agar tidak flicker.
+        document.documentElement.setAttribute(
+          "data-sidebar",
+          localStorage.getItem("hris:sidebar") === "collapsed" ? "collapsed" : "expanded"
+        );
         if (!document.documentElement.hasAttribute("data-theme")) {
           setTheme(localStorage.getItem("phx:theme") || "system");
         }

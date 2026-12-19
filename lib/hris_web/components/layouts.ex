@@ -50,7 +50,10 @@ defmodule HrisWeb.Layouts do
   sidebar hijau gelap di desktop (md ke atas) dengan menu berkelompok
   per peran dan penanda aktif kuning; di mobile header ringkas +
   baris menu peran scroll horizontal + navigasi bawah karyawan.
-  Konten dibungkus kartu putih rounded shadow halus.
+  Desktop (19 Des 2026): sidebar + konten menyatu dalam satu panel
+  besar membulat (#app-panel), sidebar bisa di-collapse jadi ikon
+  saja (tombol #sidebar-toggle, state localStorage, CSS di app.css
+  membaca html[data-sidebar]). Mobile tidak berubah.
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
 
@@ -77,124 +80,164 @@ defmodule HrisWeb.Layouts do
       |> assign(:pending_count, pending_count(user))
 
     ~H"""
-    <%!-- Sidebar desktop --%>
-    <aside
-      :if={@user}
-      id="app-sidebar"
-      class="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-[#0b3d2e] text-white md:flex"
+    <%!-- Panel menyatu desktop: sidebar + konten satu panel membulat --%>
+    <div
+      id="app-panel"
+      class={
+        @user &&
+          "md:m-4 md:flex md:items-stretch md:rounded-3xl md:bg-base-100 md:shadow-sm md:ring-1 md:ring-base-300/60"
+      }
     >
-      <a href="/" class="flex min-h-14 items-center gap-2 px-5 py-3">
-        <img src={~p"/images/icons/icon-192.png"} width="36" height="36" alt="" class="rounded-lg" />
-        <span class="text-lg font-bold tracking-wide">HRIS</span>
-        <span class="badge badge-warning badge-sm font-semibold">v0.3</span>
-      </a>
-
-      <nav class="flex-1 overflow-y-auto px-3 pb-4" aria-label="Menu utama">
-        <.menu_group
-          :if={@module_menus != []}
-          title="Modul"
-          menus={@module_menus}
-          current_path={@current_path}
-        />
-        <.menu_group
-          :if={show_atasan_menus?(@user)}
-          title="Atasan"
-          menus={@atasan_menus}
-          current_path={@current_path}
-        />
-        <div :if={Hris.Authorization.system_admin?(@user)}>
-          <p class="px-2 pt-4 pb-1 text-[11px] font-semibold tracking-widest text-white/50 uppercase">
-            System Admin
-          </p>
-          <.link
-            navigate={~p"/setting/pengguna"}
-            id="sidebar-setting"
-            class={[
-              "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-white/10",
-              menu_active?(@current_path, "/setting") &&
-                "bg-yellow-400 font-semibold text-[#0b3d2e] hover:bg-yellow-400"
-            ]}
-          >
-            <.icon name="hero-cog-6-tooth" class="size-5 shrink-0" />
-            <span>Setting</span>
-            <span :if={@pending_count > 0} class="badge badge-warning badge-sm ms-auto">
-              {@pending_count}
-            </span>
-          </.link>
-        </div>
-        <.menu_group title="Saya" menus={employee_sidebar_menus()} current_path={@current_path} />
-      </nav>
-
-      <div class="border-t border-white/15 px-5 py-3 text-sm">
-        <p class="truncate font-medium">{@user.email}</p>
-        <p class="text-white/60">{role_label(@user)}</p>
-        <div class="mt-2 flex items-center gap-3">
-          <.link href={~p"/users/settings"} class="inline-flex min-h-11 items-center hover:underline">
-            Pengaturan
-          </.link>
-          <.link
-            href={~p"/users/log-out"}
-            method="delete"
-            class="inline-flex min-h-11 items-center hover:underline"
-          >
-            Keluar
-          </.link>
-          <div class="ms-auto"><.theme_toggle /></div>
-        </div>
-      </div>
-    </aside>
-
-    <%!-- Header mobile --%>
-    <header class="bg-[#0b3d2e] text-white md:hidden">
-      <div class="flex items-center gap-2 px-4 py-2">
-        <a href="/" class="flex min-h-11 items-center gap-2">
-          <img src={~p"/images/icons/icon-192.png"} width="32" height="32" alt="" class="rounded" />
-          <span class="text-base font-bold tracking-wide">HRIS</span>
-        </a>
-        <div class="ms-auto flex items-center gap-2">
-          <.theme_toggle />
-          <.link
-            :if={@user}
-            href={~p"/users/log-out"}
-            method="delete"
-            class="inline-flex min-h-11 items-center px-2 text-sm hover:underline"
-          >
-            Keluar
-          </.link>
-        </div>
-      </div>
-      <nav
-        :if={@role_menus != []}
-        id="mobile-role-nav"
-        class="overflow-x-auto border-t border-white/15"
-        aria-label="Menu peran"
+      <%!-- Sidebar desktop --%>
+      <aside
+        :if={@user}
+        id="app-sidebar"
+        class="sidebar-panel sticky top-4 z-40 hidden h-[calc(100dvh-2rem)] w-64 shrink-0 flex-col self-start rounded-l-3xl bg-[#0b3d2e] text-white transition-[width] duration-200 md:flex"
       >
-        <ul class="flex items-center gap-1 px-2 py-1 text-sm whitespace-nowrap">
-          <li :for={{path, label, _icon} <- @role_menus}>
+        <div class="sidebar-brand flex min-h-14 items-center gap-2 px-5 py-3">
+          <a href="/" class="flex min-h-11 items-center gap-2" title="HRIS">
+            <img
+              src={~p"/images/icons/icon-192.png"}
+              width="36"
+              height="36"
+              alt=""
+              class="rounded-lg"
+            />
+            <span class="sidebar-label text-lg font-bold tracking-wide">HRIS</span>
+            <span class="sidebar-label badge badge-warning badge-sm font-semibold">v0.3</span>
+          </a>
+          <button
+            type="button"
+            id="sidebar-toggle"
+            class="ms-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-white/10"
+            aria-label="Ciutkan sidebar"
+            aria-expanded="true"
+            aria-controls="app-sidebar"
+            title="Ciutkan / lebarkan sidebar"
+          >
+            <.icon name="hero-chevron-double-left" class="sidebar-toggle-icon size-5" />
+          </button>
+        </div>
+
+        <nav class="sidebar-nav flex-1 overflow-y-auto px-3 pb-4" aria-label="Menu utama">
+          <.menu_group
+            :if={@module_menus != []}
+            title="Modul"
+            menus={@module_menus}
+            current_path={@current_path}
+          />
+          <.menu_group
+            :if={show_atasan_menus?(@user)}
+            title="Atasan"
+            menus={@atasan_menus}
+            current_path={@current_path}
+          />
+          <div :if={Hris.Authorization.system_admin?(@user)}>
+            <p class="sidebar-group-title px-2 pt-4 pb-1 text-[11px] font-semibold tracking-widest text-white/50 uppercase">
+              System Admin
+            </p>
             <.link
-              navigate={path}
+              navigate={~p"/setting/pengguna"}
+              id="sidebar-setting"
+              title="Setting"
               class={[
-                "inline-flex min-h-11 items-center rounded-full px-3 py-2 hover:bg-white/10",
-                menu_active?(@current_path, path) &&
+                "sidebar-link relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-white/10",
+                menu_active?(@current_path, "/setting") &&
                   "bg-yellow-400 font-semibold text-[#0b3d2e] hover:bg-yellow-400"
               ]}
             >
-              {label}
+              <.icon name="hero-cog-6-tooth" class="size-5 shrink-0" />
+              <span class="sidebar-label">Setting</span>
+              <span
+                :if={@pending_count > 0}
+                class="sidebar-badge badge badge-warning badge-sm ms-auto"
+              >
+                {@pending_count}
+              </span>
             </.link>
-          </li>
-        </ul>
-      </nav>
-    </header>
+          </div>
+          <.menu_group title="Saya" menus={employee_sidebar_menus()} current_path={@current_path} />
+        </nav>
 
-    <main class={["px-4 py-6 pb-24 sm:px-6 md:pb-10 lg:px-8", @user && "md:pl-72"]}>
-      <div class="mx-auto max-w-6xl">
-        <div class="card bg-base-100 shadow-sm ring-1 ring-base-300/60">
-          <div class="card-body gap-4 p-4 sm:p-6">
-            {render_slot(@inner_block)}
+        <div class="sidebar-footer border-t border-white/15 px-5 py-3 text-sm">
+          <p class="sidebar-label truncate font-medium" title={@user.email}>{@user.email}</p>
+          <p class="sidebar-label text-white/60">{role_label(@user)}</p>
+          <div class="sidebar-footer-actions mt-2 flex items-center gap-3">
+            <.link
+              href={~p"/users/settings"}
+              title="Pengaturan"
+              class="sidebar-link inline-flex min-h-11 items-center gap-2 hover:underline"
+            >
+              <.icon name="hero-cog-6-tooth" class="size-5 shrink-0" />
+              <span class="sidebar-label">Pengaturan</span>
+            </.link>
+            <.link
+              href={~p"/users/log-out"}
+              method="delete"
+              title="Keluar"
+              class="sidebar-link inline-flex min-h-11 items-center gap-2 hover:underline"
+            >
+              <.icon name="hero-arrow-right-start-on-rectangle" class="size-5 shrink-0" />
+              <span class="sidebar-label">Keluar</span>
+            </.link>
+            <div class="sidebar-label ms-auto"><.theme_toggle /></div>
           </div>
         </div>
-      </div>
-    </main>
+      </aside>
+
+      <%!-- Header mobile --%>
+      <header class="bg-[#0b3d2e] text-white md:hidden">
+        <div class="flex items-center gap-2 px-4 py-2">
+          <a href="/" class="flex min-h-11 items-center gap-2">
+            <img src={~p"/images/icons/icon-192.png"} width="32" height="32" alt="" class="rounded" />
+            <span class="text-base font-bold tracking-wide">HRIS</span>
+          </a>
+          <div class="ms-auto flex items-center gap-2">
+            <.theme_toggle />
+            <.link
+              :if={@user}
+              href={~p"/users/log-out"}
+              method="delete"
+              class="inline-flex min-h-11 items-center px-2 text-sm hover:underline"
+            >
+              Keluar
+            </.link>
+          </div>
+        </div>
+        <nav
+          :if={@role_menus != []}
+          id="mobile-role-nav"
+          class="overflow-x-auto border-t border-white/15"
+          aria-label="Menu peran"
+        >
+          <ul class="flex items-center gap-1 px-2 py-1 text-sm whitespace-nowrap">
+            <li :for={{path, label, _icon} <- @role_menus}>
+              <.link
+                navigate={path}
+                class={[
+                  "inline-flex min-h-11 items-center rounded-full px-3 py-2 hover:bg-white/10",
+                  menu_active?(@current_path, path) &&
+                    "bg-yellow-400 font-semibold text-[#0b3d2e] hover:bg-yellow-400"
+                ]}
+              >
+                {label}
+              </.link>
+            </li>
+          </ul>
+        </nav>
+      </header>
+
+      <main class="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 md:py-6 md:pb-10 lg:px-8">
+        <div class="mx-auto max-w-6xl">
+          <%!-- Di desktop kartu ini melebur ke panel; di mobile tetap kartu --%>
+          <div class="card bg-base-100 shadow-sm ring-1 ring-base-300/60 md:bg-transparent md:shadow-none md:ring-0">
+            <div class="card-body gap-4 p-4 sm:p-6 md:p-2">
+              {render_slot(@inner_block)}
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
 
     <nav
       :if={@user}
@@ -228,21 +271,22 @@ defmodule HrisWeb.Layouts do
 
   defp menu_group(assigns) do
     ~H"""
-    <p class="px-2 pt-4 pb-1 text-[11px] font-semibold tracking-widest text-white/50 uppercase">
+    <p class="sidebar-group-title px-2 pt-4 pb-1 text-[11px] font-semibold tracking-widest text-white/50 uppercase">
       {@title}
     </p>
     <ul class="space-y-0.5">
       <li :for={{path, label, icon} <- @menus}>
         <.link
           navigate={path}
+          title={label}
           class={[
-            "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-white/10",
+            "sidebar-link relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-white/10",
             menu_active?(@current_path, path) &&
               "bg-yellow-400 font-semibold text-[#0b3d2e] hover:bg-yellow-400"
           ]}
         >
           <.icon name={icon} class="size-5 shrink-0" />
-          <span>{label}</span>
+          <span class="sidebar-label">{label}</span>
         </.link>
       </li>
     </ul>

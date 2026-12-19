@@ -125,3 +125,48 @@ body { background-color: var(--color-base-200); }
 }
 .setting-page .badge { white-space: nowrap; }
 .setting-page table td { vertical-align: top; }
+
+/* Sidebar menyatu panel + collapse (19 Des 2026): desktop saja.
+   State di html[data-sidebar] (localStorage "hris:sidebar", diset
+   sebelum paint di root layout + toggle di app.js). Mode ciut:
+   ikon saja di tengah, label/grup/footer teks disembunyikan,
+   badge antrean jadi penanda kecil di pojok ikon. */
+@media (min-width: 48rem) {
+  html[data-sidebar="collapsed"] #app-sidebar { width: 5rem; }
+  html[data-sidebar="collapsed"] #app-sidebar .sidebar-label { display: none; }
+  html[data-sidebar="collapsed"] #app-sidebar .sidebar-brand {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.25rem;
+    padding-inline: 0.5rem;
+  }
+  html[data-sidebar="collapsed"] #app-sidebar #sidebar-toggle { margin-inline-start: 0; }
+  html[data-sidebar="collapsed"] #app-sidebar .sidebar-toggle-icon { transform: rotate(180deg); }
+  #app-sidebar .sidebar-toggle-icon { transition: transform 0.2s ease; }
+  html[data-sidebar="collapsed"] #app-sidebar .sidebar-nav { padding-inline: 0.5rem; }
+  html[data-sidebar="collapsed"] #app-sidebar .sidebar-group-title {
+    height: 0;
+    margin-top: 1rem;
+    padding: 0;
+    overflow: hidden;
+    border-top: 1px solid rgb(255 255 255 / 0.15);
+    color: transparent;
+  }
+  html[data-sidebar="collapsed"] #app-sidebar .sidebar-link {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  html[data-sidebar="collapsed"] #app-sidebar .sidebar-badge {
+    position: absolute;
+    top: 0.125rem;
+    right: 0.125rem;
+    margin-inline-start: 0;
+    padding-inline: 0.3rem;
+  }
+  html[data-sidebar="collapsed"] #app-sidebar .sidebar-footer { padding-inline: 0.5rem; }
+  html[data-sidebar="collapsed"] #app-sidebar .sidebar-footer-actions {
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 0;
+  }
+}
