@@ -27,6 +27,7 @@ defmodule HrisWeb.AbsensiSayaLive do
      |> assign(:gps, nil)
      |> assign(:gps_error, nil)
      |> assign(:gps_configured?, Gps.configured?())
+     |> assign(:storage_warning?, Hris.Attendance.Storage.production_warning?())
      |> allow_upload(:selfie,
        accept: ~w(.jpg .jpeg .png .webp),
        max_entries: 1,
@@ -360,6 +361,10 @@ defmodule HrisWeb.AbsensiSayaLive do
               </.link>
             </p>
           </div>
+          <p :if={@storage_warning?} id="storage-not-configured-note" class="text-sm">
+            Catatan: penyimpanan selfie belum dikonfigurasi permanen;
+            file check-in bisa hilang saat sistem diperbarui.
+          </p>
           <p :if={!@gps_configured?} id="gps-not-configured-note" class="text-sm">
             Catatan: validasi area GPS belum dikonfigurasi (koordinat pabrik TBD,
             OI-11); lokasi tetap dicatat.

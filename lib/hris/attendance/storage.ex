@@ -3,8 +3,11 @@ defmodule Hris.Attendance.Storage do
   Penyimpanan selfie check-in (FR-03).
 
   Produksi wajib object storage S3-compatible (SRS §9), bukan disk
-  lokal. Provider masih TBD (OI-13: R2 vs IDCloudHost), jadi akses
-  lewat behaviour ini dengan dua adapter:
+  lokal. Provider diputuskan IDCloudHost IS3 (19 Des 2026, bucket
+  privat terpisah tanpa public-read), tapi secret + uji nyata ke IS3
+  masih menunggu — sampai saat itu produksi menampilkan banner
+  peringatan + log boot (lihat `production_warning?/0`), check-in
+  tidak diblokir. Akses lewat behaviour ini dengan dua adapter:
 
   - `Hris.Attendance.Storage.Local` — filesystem lokal, **hanya
     dev/test**. File di direktori gitignored dan hanya disajikan
@@ -40,6 +43,52 @@ defmodule Hris.Attendance.Storage do
     :hris
     |> Application.get_env(:selfie_storage, [])
     |> Keyword.get(:adapter, Hris.Attendance.Storage.Local)
+  end
+
+  @doc """
+  Status konfigurasi penyimpanan dari adapter aktif yang sebenarnya:
+
+  - `:s3` — adapter S3 terpilih dan konfigurasi lengkap.
+  - `:s3_not_configured` — adapter S3 terpilih tapi env belum lengkap
+    (upload akan gagal jelas, tidak fallback ke disk lokal).
+  - `:local` — adapter disk lokal dev/test (termasuk keadaan produksi
+    bila `SELFIE_STORAGE_ADAPTER` belum diisi: file bisa hilang saat
+    deploy/restart).
+  """
+  def status do
+    case adapter() do
+      Hris.Attendance.Storage.S3 ->
+        if Hris.Attendance.Storage.S3.configured?(), do: :s3, else: :s3_not_configured
+
+      _local ->
+        :local
+    end
+  end
+
+  @doc """
+  Pagar pengaman produksi: true bila lingkungan produksi tapi
+  penyimpanan belum S3 terkonfigurasi. Banner Absensi HR/Absensi Saya
+  dan log boot memakai ini; dev/test tidak diperingatkan.
+  """
+  def production_warning? do
+    Application.get_env(:hris, :env) == :prod and status() != :s3
+  end
+
+  @doc "Log peringatan boot produksi bila penyimpanan belum aman. Mengembalikan status."
+  def warn_if_production_unsafe do
+    require Logger
+
+    if production_warning?() do
+      Logger.warning(
+        "PENYIMPANAN SELFIE/SURAT DOKTER BELUM DIKONFIGURASI (status: #{status()}): " <>
+          "produksi belum memakai object storage S3 (IDCloudHost IS3). " <>
+          "File selfie check-in dan surat dokter bisa hilang saat deploy/restart. " <>
+          "Pasang Fly secrets SELFIE_STORAGE_ADAPTER=s3, S3_ENDPOINT, S3_BUCKET, " <>
+          "S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION. Check-in tidak diblokir."
+      )
+    end
+
+    status()
   end
 
   def put(key, binary, content_type), do: adapter().put(key, binary, content_type)

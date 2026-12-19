@@ -2,15 +2,21 @@ defmodule Hris.Attendance.Storage.S3 do
   @moduledoc """
   Adapter selfie object storage S3-compatible (produksi, SRS §9).
 
-  Provider masih TBD (OI-13: R2 vs IDCloudHost) — keduanya bicara
-  protokol S3, jadi adapter ini memakai HTTP SigV4 path-style lewat
-  Req tanpa dependensi AWS. Konfigurasi dari env (dibaca
-  `config/runtime.exs` ke config `:hris, :selfie_storage`):
+  Provider diputuskan IDCloudHost IS3 (19 Des 2026, bucket privat
+  tanpa public-read), tapi adapter ini BELUM pernah diuji ke IS3
+  nyata — uji upload/baca/hapus + URL langsung 403 dilakukan setelah
+  Riszkhy memasang secret, sebelum diklaim jalan. Adapter memakai
+  HTTP SigV4 lewat Req tanpa dependensi AWS. Konfigurasi dari env
+  (dibaca `config/runtime.exs` ke config `:hris, :selfie_storage`):
 
   - `SELFIE_STORAGE_ADAPTER=s3`
-  - `S3_ENDPOINT` (mis. `https://<account>.r2.cloudflarestorage.com`)
-  - `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
-  - `S3_REGION` (R2: `auto`)
+  - `S3_ENDPOINT` (endpoint IS3 dari konsol IDCloudHost, tanpa path)
+  - `S3_BUCKET` (mis. `hris-selfie`, privat), `S3_ACCESS_KEY_ID`,
+    `S3_SECRET_ACCESS_KEY`
+  - `S3_REGION` (nilai region dari konsol IDCloudHost)
+  - `S3_ADDRESSING_STYLE` — `path` (default, `{endpoint}/{bucket}/{key}`)
+    atau `virtual` (`{bucket}.{endpoint-host}/{key}`) bila IS3
+    menolak path-style saat uji nyata
 
   Bila adapter dipilih tapi konfigurasi belum lengkap, semua operasi
   mengembalikan `{:error, :s3_not_configured}` dengan jelas — tidak
@@ -26,12 +32,22 @@ defmodule Hris.Attendance.Storage.S3 do
       bucket: Keyword.get(cfg, :s3_bucket),
       access_key_id: Keyword.get(cfg, :s3_access_key_id),
       secret_access_key: Keyword.get(cfg, :s3_secret_access_key),
-      region: Keyword.get(cfg, :s3_region) || "auto"
+      region: Keyword.get(cfg, :s3_region) || "auto",
+      addressing_style: Keyword.get(cfg, :s3_addressing_style) || "path"
     }
   end
 
-  defp configured?(%{endpoint: e, bucket: b, access_key_id: a, secret_access_key: s}) do
-    Enum.all?([e, b, a, s], &(is_binary(&1) and &1 != ""))
+  @doc "True bila adapter S3 terpilih dengan konfigurasi lengkap dan style valid."
+  def configured?, do: configured?(config())
+
+  defp configured?(%{
+         endpoint: e,
+         bucket: b,
+         access_key_id: a,
+         secret_access_key: s,
+         addressing_style: style
+       }) do
+    Enum.all?([e, b, a, s], &(is_binary(&1) and &1 != "")) and style in ["path", "virtual"]
   end
 
   @impl true
@@ -95,19 +111,49 @@ defmodule Hris.Attendance.Storage.S3 do
     end
   end
 
-  # HTTP SigV4, path-style: {endpoint}/{bucket}/{key}
   defp request(cfg, method, key, body, content_type) do
-    uri = URI.parse(String.trim_trailing(cfg.endpoint, "/"))
-    path = "/" <> cfg.bucket <> "/" <> key
-    url = URI.to_string(%{uri | path: path})
+    %{url: url, headers: headers} =
+      build_signed_request(cfg, method, key, body, content_type, DateTime.utc_now())
 
-    now = DateTime.utc_now()
+    Req.request(method: method, url: url, headers: headers, body: body, retry: false)
+  end
+
+  @doc false
+  # Target URL/host/path untuk satu objek menurut addressing style.
+  # Path-style: {endpoint}/{bucket}/{key}; virtual-host:
+  # {scheme}://{bucket}.{endpoint-host}[:port]/{key}.
+  def request_target(cfg, key) do
+    uri = URI.parse(String.trim_trailing(cfg.endpoint, "/"))
+
+    {host, path} =
+      case cfg.addressing_style do
+        "virtual" -> {"#{cfg.bucket}.#{uri.host}", "/" <> key}
+        _path -> {uri.host, "/" <> cfg.bucket <> "/" <> key}
+      end
+
+    host_header =
+      if uri.port && uri.port != URI.default_port(uri.scheme || "https") do
+        "#{host}:#{uri.port}"
+      else
+        host
+      end
+
+    url = URI.to_string(%{uri | host: host, path: path})
+    %{url: url, host: host_header, path: path}
+  end
+
+  @doc false
+  # Bangun URL + header bertanda tangan SigV4 (deterministik untuk
+  # `now` yang diberikan, supaya bisa diuji unit tanpa jaringan).
+  def build_signed_request(cfg, method, key, body, content_type, now) do
+    %{url: url, host: host, path: path} = request_target(cfg, key)
+
     amz_date = Calendar.strftime(now, "%Y%m%dT%H%M%SZ")
     date_stamp = Calendar.strftime(now, "%Y%m%d")
     payload_hash = sha256_hex(body)
 
     headers = %{
-      "host" => uri.host,
+      "host" => host,
       "x-amz-content-sha256" => payload_hash,
       "x-amz-date" => amz_date
     }
@@ -159,7 +205,7 @@ defmodule Hris.Attendance.Storage.S3 do
       |> Map.put("authorization", authorization)
       |> Enum.to_list()
 
-    Req.request(method: method, url: url, headers: req_headers, body: body, retry: false)
+    %{url: url, headers: req_headers, signed_headers: signed_headers, signature: signature}
   end
 
   defp sha256_hex(data), do: :crypto.hash(:sha256, data) |> Base.encode16(case: :lower)

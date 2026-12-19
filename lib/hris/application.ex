@@ -7,6 +7,10 @@ defmodule Hris.Application do
 
   @impl true
   def start(_type, _args) do
+    # Pagar pengaman: produksi tanpa object storage S3 harus bersuara
+    # di log boot, bukan diam-diam memakai disk lokal sementara.
+    Hris.Attendance.Storage.warn_if_production_unsafe()
+
     children = [
       HrisWeb.Telemetry,
       Hris.Repo,

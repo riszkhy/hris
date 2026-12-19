@@ -1,5 +1,9 @@
 import Config
 
+# Lingkungan aktif untuk pagar pengaman produksi (mis. banner/log
+# penyimpanan selfie belum dikonfigurasi).
+config :hris, :env, config_env()
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration
@@ -31,7 +35,19 @@ if factory_lat && factory_lng && factory_radius do
 end
 
 # Selfie check-in (FR-03): SELFIE_STORAGE_ADAPTER=local (dev/test saja)
-# atau s3 (produksi, object storage S3-compatible; provider TBD OI-13).
+# atau s3 (produksi, object storage S3-compatible; provider diputuskan
+# IDCloudHost IS3 19 Des 2026, bucket privat, uji nyata menunggu secret).
+# S3_ADDRESSING_STYLE=path (default) atau virtual bila provider menolak
+# path-style. Tanpa SELFIE_STORAGE_ADAPTER di produksi, adapter lokal
+# dev/test tetap aktif TAPI banner Absensi HR + log boot memperingatkan
+# (pagar pengaman, check-in tidak diblokir).
+addressing_style =
+  case System.get_env("S3_ADDRESSING_STYLE") do
+    nil -> "path"
+    style when style in ["path", "virtual"] -> style
+    other -> raise "S3_ADDRESSING_STYLE harus path atau virtual, bukan: #{inspect(other)}"
+  end
+
 case System.get_env("SELFIE_STORAGE_ADAPTER") do
   "s3" ->
     config :hris, :selfie_storage,
@@ -40,7 +56,8 @@ case System.get_env("SELFIE_STORAGE_ADAPTER") do
       s3_bucket: System.get_env("S3_BUCKET"),
       s3_access_key_id: System.get_env("S3_ACCESS_KEY_ID"),
       s3_secret_access_key: System.get_env("S3_SECRET_ACCESS_KEY"),
-      s3_region: System.get_env("S3_REGION") || "auto"
+      s3_region: System.get_env("S3_REGION") || "auto",
+      s3_addressing_style: addressing_style
 
   "local" ->
     config :hris, :selfie_storage,

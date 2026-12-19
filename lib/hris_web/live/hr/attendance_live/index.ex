@@ -10,7 +10,7 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
   use HrisWeb, :live_view
 
   alias Hris.Attendance
-  alias Hris.Attendance.{Correction, Gps}
+  alias Hris.Attendance.{Correction, Gps, Storage}
   alias Hris.Employees
 
   @impl true
@@ -22,6 +22,7 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
      |> assign(:page_title, "Rekap Absensi")
      |> assign(:departments, Employees.list_departments())
      |> assign(:gps_configured?, Gps.configured?())
+     |> assign(:storage_warning?, Storage.production_warning?())
      |> assign(:filter, %{
        "date" => Date.to_iso8601(today),
        "search" => "",
@@ -105,6 +106,16 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
         Rekap Absensi
         <:subtitle>FR-03/FR-04 — rekap check-in/out, selfie, dan koreksi absensi.</:subtitle>
       </.header>
+
+      <div :if={@storage_warning?} id="storage-not-configured-warning" class="alert alert-warning">
+        <p>
+          Penyimpanan selfie &amp; surat dokter belum dikonfigurasi ke object
+          storage (IDCloudHost IS3, OI-13). File yang ter-upload saat ini bisa
+          hilang saat deploy/restart dan "Lihat selfie" bisa gagal membuka
+          file lama. Check-in tetap berjalan, tapi jangan anggap file-nya
+          permanen sampai secret S3 terpasang dan teruji.
+        </p>
+      </div>
 
       <div :if={!@gps_configured?} id="gps-not-configured-warning" class="alert alert-warning">
         <p>

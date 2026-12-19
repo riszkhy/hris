@@ -144,13 +144,21 @@ Keputusan desain Sprint 3 (konfigurasi/TBD, bukan keputusan bisnis):
   diizinkan, rekap HR menampilkan peringatan. Sudah diisi = jarak
   haversine divalidasi, di luar radius ditolak. Tidak ada koordinat
   karangan di kode/seed.
-- **Selfie (OI-13 TBD):** `Hris.Attendance.Storage` behaviour.
-  Produksi: `SELFIE_STORAGE_ADAPTER=s3` + `S3_ENDPOINT`, `S3_BUCKET`,
-  `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` (R2: `auto`)
-  — adapter S3 SigV4 path-style via Req, tanpa dependensi AWS.
-  Dipilih tapi belum dikonfigurasi = error jelas, tidak fallback ke
-  disk lokal. Adapter lokal (`priv/uploads/selfies`, gitignored)
-  hanya dev/test.
+- **Selfie + surat dokter (OI-13: IDCloudHost IS3, disetujui
+  19 Des 2026):** `Hris.Attendance.Storage` behaviour. Produksi:
+  bucket privat terpisah (mis. `hris-selfie`, tanpa public-read) +
+  `SELFIE_STORAGE_ADAPTER=s3`, `S3_ENDPOINT`, `S3_BUCKET`,
+  `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, opsional
+  `S3_ADDRESSING_STYLE=path|virtual` (default `path`) — adapter S3
+  SigV4 via Req, tanpa dependensi AWS. Dipilih tapi belum
+  dikonfigurasi = error jelas, tidak fallback ke disk lokal.
+  Adapter lokal (`priv/uploads/selfies`, gitignored) hanya dev/test;
+  **pagar pengaman:** produksi yang belum S3 terkonfigurasi
+  menampilkan banner di Absensi HR + catatan di Absensi Saya dan log
+  peringatan saat boot (file bisa hilang saat deploy), check-in tidak
+  diblokir. Adapter belum diuji ke IS3 nyata — setelah secret
+  terpasang wajib uji upload/baca/hapus + URL langsung objek 403
+  sebelum diklaim jalan (langkahnya di `docs/deploy.md`).
 - **Antrean offline tidak dibangun:** jawaban cek sinyal pabrik masih
   menunggu (UAT-11 bersyarat, OI-12).
 

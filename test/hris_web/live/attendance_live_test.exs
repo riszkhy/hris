@@ -33,6 +33,19 @@ defmodule HrisWeb.AttendanceLiveTest do
     {user, employee}
   end
 
+  # Pagar pengaman penyimpanan: paksa keadaan produksi + adapter tertentu.
+  defp with_storage(storage) do
+    previous_storage = Application.get_env(:hris, :selfie_storage)
+    previous_env = Application.get_env(:hris, :env)
+    Application.put_env(:hris, :selfie_storage, storage)
+    Application.put_env(:hris, :env, :prod)
+
+    on_exit(fn ->
+      Application.put_env(:hris, :selfie_storage, previous_storage)
+      Application.put_env(:hris, :env, previous_env)
+    end)
+  end
+
   describe "akses" do
     test "tanpa login diarahkan ke login untuk Absensi Saya dan rekap HR", %{conn: conn} do
       assert {:error, {:redirect, %{to: path}}} = live(conn, ~p"/absensi-saya")
@@ -182,6 +195,39 @@ defmodule HrisWeb.AttendanceLiveTest do
       # Kartu mobile rekap + link selfie suffix -mobile.
       assert has_element?(view, "#attendance-mobile-#{attendance.id}")
       assert has_element?(view, "#selfie-link-mobile-#{attendance.id}")
+    end
+
+    test "produksi adapter lokal: banner penyimpanan tampil di rekap HR", %{conn: conn} do
+      with_storage(adapter: Hris.Attendance.Storage.Local)
+      conn = log_in_user(conn, user_with_role_fixture("hr"))
+      {:ok, view, html} = live(conn, ~p"/hr/absensi")
+      assert has_element?(view, "#storage-not-configured-warning")
+      assert html =~ "bisa"
+      assert html =~ "hilang saat deploy/restart"
+    end
+
+    test "produksi S3 terkonfigurasi: banner penyimpanan tidak tampil", %{conn: conn} do
+      with_storage(
+        adapter: Hris.Attendance.Storage.S3,
+        s3_endpoint: "https://is3.example.id",
+        s3_bucket: "hris-selfie",
+        s3_access_key_id: "AKIDEXAMPLE",
+        s3_secret_access_key: "secret-example",
+        s3_region: "id-jkt-1",
+        s3_addressing_style: "path"
+      )
+
+      conn = log_in_user(conn, user_with_role_fixture("hr"))
+      {:ok, view, _html} = live(conn, ~p"/hr/absensi")
+      refute has_element?(view, "#storage-not-configured-warning")
+    end
+
+    test "produksi adapter lokal: catatan penyimpanan tampil di Absensi Saya", %{conn: conn} do
+      with_storage(adapter: Hris.Attendance.Storage.Local)
+      {user, _employee} = employee_user_with_shift_today("Karyawan Banner Storage")
+      conn = log_in_user(conn, user)
+      {:ok, view, _html} = live(conn, ~p"/absensi-saya")
+      assert has_element?(view, "#storage-not-configured-note")
     end
 
     test "HR menyetujui koreksi dari antrean, absensi terbuat", %{conn: conn} do

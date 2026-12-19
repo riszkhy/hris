@@ -58,8 +58,9 @@ fly secrets set DATABASE_SSL=verify
 # 4. Secret perusahaan (nilai dari checklist go-live di bawah).
 fly secrets set \
   FACTORY_LAT=... FACTORY_LNG=... FACTORY_RADIUS_M=... \
-  SELFIE_STORAGE_ADAPTER=s3 S3_ENDPOINT=... S3_BUCKET=... \
+  SELFIE_STORAGE_ADAPTER=s3 S3_ENDPOINT=... S3_BUCKET=hris-selfie \
   S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... S3_REGION=... \
+  S3_ADDRESSING_STYLE=path \
   OVERTIME_MONTHLY_CAP_MINUTES=... OVERTIME_RATE_PER_HOUR=... \
   OVERTIME_FLAT_RATE=... OVERTIME_DAILY_FLAT_PER_HOUR=... \
   OVERTIME_HOLIDAY_MULTIPLIER=... \
@@ -146,8 +147,22 @@ tanpa sebagian di antaranya, tapi fitur terkait menampilkan status
       `FACTORY_RADIUS_M`, OI-11) + kebijakan GPS lemah.
 - [ ] **Jawaban cek sinyal pabrik** (OI-12): menentukan perlu/tidaknya
       antrean offline check-in (UAT-11 bersyarat, belum dibangun).
-- [ ] **Provider object storage** selfie/surat dokter (OI-13: R2 vs
-      IDCloudHost) + bucket + access key/secret (`S3_*`).
+- [ ] **Object storage IDCloudHost IS3** selfie/surat dokter (OI-13,
+      provider diputuskan 19 Des 2026). Langkah Riszkhy sendiri
+      (nilai secret tidak lewat chat): (1) buat bucket privat
+      terpisah, mis. `hris-selfie`, TANPA ACL public-read — selfie
+      dan surat dokter hanya disajikan controller terautentikasi;
+      (2) buat access key/secret IS3 untuk bucket itu; (3) pasang
+      Fly secrets `SELFIE_STORAGE_ADAPTER=s3`, `S3_ENDPOINT` dan
+      `S3_REGION` (salin dari konsol IDCloudHost), `S3_BUCKET`,
+      `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`,
+      `S3_ADDRESSING_STYLE=path`; (4) deploy run baru. Sesudahnya
+      wajib uji nyata sebelum diklaim jalan: upload selfie uji →
+      baca balik lewat aplikasi → hapus, URL langsung objek harus
+      403, banner penyimpanan di Absensi HR hilang, log boot bersih.
+      Bila path-style ditolak IS3, ganti `S3_ADDRESSING_STYLE=virtual`
+      lalu uji ulang. Sampai secret terpasang, produksi menampilkan
+      banner peringatan + log boot dan file bisa hilang saat deploy.
 - [ ] **Angka lembur**: batas akumulasi per bulan
       (`OVERTIME_MONTHLY_CAP_MINUTES`, OI-05), tarif per jam, tarif
       flat, flat Harian per jam (OI-09), kelipatan hari libur
