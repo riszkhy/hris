@@ -432,7 +432,7 @@ dan semua nilai TBD di daftar bawah.
 
 ## Menjalankan lokal
 
-Prasyarat: Elixir ~> 1.17, Erlang/OTP 25+, PostgreSQL berjalan lokal
+Prasyarat: Elixir ~> 1.17, Erlang/OTP 27.3.4.21+ (produksi: Elixir 1.18.6 / OTP 27.3.4.21, terpatch CVE-2026-129343), PostgreSQL berjalan lokal
 dengan user `postgres` / password `postgres` (sesuai `config/dev.exs` dan
 `config/test.exs` bawaan Phoenix; sesuaikan bila perlu).
 

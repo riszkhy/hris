@@ -7,7 +7,7 @@ terisi dan Riszkhy menyetujui go-live.
 
 Yang sudah disiapkan di repo (15 Des 2026):
 
-- `Dockerfile` multi-stage (build Elixir 1.17/OTP 25 → `mix release`,
+- `Dockerfile` multi-stage (build Elixir 1.18.6/OTP 27.3.4.21 (terpatch CVE-2026-129343) → `mix release`,
   runtime Debian slim, user non-root `nobody`, `PHX_SERVER=true`,
   `PORT=4000`). **Belum pernah di-build** — VM pengembangan tidak
   punya Docker; build pertama terjadi saat `fly deploy` pertama dan

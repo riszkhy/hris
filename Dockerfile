@@ -3,12 +3,17 @@
 # Sintaks mengikuti pola `mix phx.gen.release --docker` Phoenix 1.8;
 # verifikasi build pertama dilakukan saat deploy (docs/deploy.md).
 
-ARG ELIXIR_VERSION=1.17.3
-ARG OTP_MAJOR=25
-ARG DEBIAN_VERSION=bookworm-slim
+# OTP 27.3.4.21 = rilis terpatch CVE-2026-129343 (public_key name
+# constraints, kritis); OTP 25 lama tidak lagi menerima patch keamanan.
+# Image hexpm mencantumkan versi OTP persis di tag, jadi patch-nya
+# terverifikasi dari nama image, bukan sekadar major OTP.
+ARG ELIXIR_VERSION=1.18.6
+ARG OTP_VERSION=27.3.4.21
+ARG DEBIAN_VERSION=bookworm-20261218-slim
+ARG RUNNER_DEBIAN_VERSION=bookworm-slim
 
 # ---- Stage build ----
-FROM elixir:${ELIXIR_VERSION}-otp-${OTP_MAJOR} AS builder
+FROM hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION} AS builder
 
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends build-essential git \
@@ -52,7 +57,7 @@ RUN mix assets.deploy
 RUN mix release
 
 # ---- Stage runtime ----
-FROM debian:${DEBIAN_VERSION} AS runner
+FROM debian:${RUNNER_DEBIAN_VERSION} AS runner
 
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends \
