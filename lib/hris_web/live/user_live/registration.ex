@@ -3,6 +3,7 @@ defmodule HrisWeb.UserLive.Registration do
 
   alias Hris.Accounts
   alias Hris.Accounts.User
+  alias Hris.RateLimiter
 
   # Registrasi mandiri email + password (Sprint 10): akun masuk
   # status menunggu persetujuan System Admin, belum bisa login
@@ -78,11 +79,47 @@ defmodule HrisWeb.UserLive.Registration do
   def mount(_params, _session, socket) do
     changeset = Accounts.change_user_registration(%User{}, %{}, validate_unique: false)
 
-    {:ok, assign_form(socket, changeset), temporary_assigns: [form: nil]}
+    {:ok, socket |> assign(:client_ip, client_ip(socket)) |> assign_form(changeset),
+     temporary_assigns: [form: nil]}
+  end
+
+  # IP klien untuk rate limit registrasi (fly-client-ip bila ada,
+  # selain itu peer address koneksi LiveView).
+  defp client_ip(socket) do
+    headers = get_connect_info(socket, :x_headers) || []
+    peer = get_connect_info(socket, :peer_data)
+    RateLimiter.client_ip(headers, peer && peer.address)
   end
 
   @impl true
   def handle_event("save", %{"user" => user_params}, socket) do
+    # Rate limit per IP sebelum bcrypt/DB: antrean approval dan CPU
+    # tidak bisa dibanjiri registrasi spam.
+    case RateLimiter.check_and_record_registration(socket.assigns.client_ip) do
+      {:error, retry_after} ->
+        menit = max(div(retry_after + 59, 60), 1)
+
+        {:noreply,
+         socket
+         |> put_flash(
+           :error,
+           "Terlalu banyak percobaan pendaftaran. Coba lagi dalam #{menit} menit."
+         )
+         |> assign_form(Accounts.change_user_registration(%User{}, user_params))}
+
+      :ok ->
+        register(socket, user_params)
+    end
+  end
+
+  def handle_event("validate", %{"user" => user_params}, socket) do
+    changeset =
+      Accounts.change_user_registration(%User{}, user_params, validate_unique: false)
+
+    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
+  end
+
+  defp register(socket, user_params) do
     case Accounts.register_user(user_params) do
       {:ok, _user} ->
         {:noreply,
@@ -96,13 +133,6 @@ defmodule HrisWeb.UserLive.Registration do
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, assign_form(socket, changeset)}
     end
-  end
-
-  def handle_event("validate", %{"user" => user_params}, socket) do
-    changeset =
-      Accounts.change_user_registration(%User{}, user_params, validate_unique: false)
-
-    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
   end
 
   defp assign_form(socket, %Ecto.Changeset{} = changeset) do

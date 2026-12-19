@@ -71,6 +71,8 @@ defmodule HrisWeb.Hr.DashboardLiveTest do
            )
 
     assert has_element?(view, "#app-sidebar .sidebar-label", "Karyawan")
+    # Hierarki judul global: H1 halaman jelas di atas H2/subtitle.
+    assert has_element?(view, "h1.text-2xl.sm\\:text-3xl", "Dashboard HR")
     assert has_element?(view, "#kpi-karyawan-aktif", "2")
     assert has_element?(view, "#kpi-hadir-hari-ini", "2")
     assert has_element?(view, "#kpi-terlambat-hari-ini", "1")

@@ -323,10 +323,10 @@ defmodule HrisWeb.CoreComponents do
     ~H"""
     <header class={[@actions != [] && "flex items-center justify-between gap-6", "pb-4"]}>
       <div>
-        <h1 class="text-xl font-bold leading-8 text-primary">
+        <h1 class="text-2xl font-bold leading-8 text-primary sm:text-3xl sm:leading-9">
           {render_slot(@inner_block)}
         </h1>
-        <p :if={@subtitle != []} class="text-sm text-base-content/70">
+        <p :if={@subtitle != []} class="mt-1 text-sm text-base-content/70">
           {render_slot(@subtitle)}
         </p>
       </div>

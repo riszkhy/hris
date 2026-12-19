@@ -20,6 +20,9 @@ config :hris, :scopes,
     test_setup_helper: :register_and_log_in_user
   ]
 
+# Rate limiting login/registrasi (audit keamanan 19 Des 2026)
+config :hris, Hris.RateLimiter, enabled: true
+
 config :hris,
   ecto_repos: [Hris.Repo],
   generators: [timestamp_type: :utc_datetime]

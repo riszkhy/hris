@@ -16,6 +16,7 @@ defmodule Hris.Application do
       Hris.Repo,
       {DNSCluster, query: Application.get_env(:hris, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Hris.PubSub},
+      Hris.RateLimiter,
       {Oban, Application.fetch_env!(:hris, Oban)},
       # Start a worker by calling: Hris.Worker.start_link(arg)
       # {Hris.Worker, arg},

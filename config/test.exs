@@ -29,6 +29,9 @@ config :hris, Hris.Mailer, adapter: Swoosh.Adapters.Test
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false
 
+# Rate limit dimatikan di test; test rate limit mengaktifkannya sendiri
+config :hris, Hris.RateLimiter, enabled: false
+
 # Oban jobs are not executed automatically in tests
 config :hris, Oban, testing: :manual
 
