@@ -6,14 +6,17 @@ defmodule Hris.Attendance.Storage.S3 do
   tanpa public-read), tapi adapter ini BELUM pernah diuji ke IS3
   nyata — uji upload/baca/hapus + URL langsung 403 dilakukan setelah
   Riszkhy memasang secret, sebelum diklaim jalan. Adapter memakai
-  HTTP SigV4 lewat Req tanpa dependensi AWS. Konfigurasi dari env
-  (dibaca `config/runtime.exs` ke config `:hris, :selfie_storage`):
+  HTTP SigV4 lewat Req tanpa dependensi AWS. Konfigurasi env
+  disamakan dengan Singharsa (19 Des 2026; dibaca `config/runtime.exs`
+  ke config `:hris, :selfie_storage`):
 
-  - `SELFIE_STORAGE_ADAPTER=s3`
-  - `S3_ENDPOINT` (endpoint IS3 dari konsol IDCloudHost, tanpa path)
-  - `S3_BUCKET` (mis. `hris-selfie`, privat), `S3_ACCESS_KEY_ID`,
-    `S3_SECRET_ACCESS_KEY`
-  - `S3_REGION` (nilai region dari konsol IDCloudHost)
+  - `R2_ENDPOINT` (endpoint IS3, bare-host dinormalisasi `https://`),
+    `R2_BUCKET` (mis. `hris-selfie`, privat terpisah — bukan bucket
+    Singharsa), `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`; lengkap =
+    adapter ini otomatis, region default `"auto"` seperti Singharsa
+  - Nama lama `S3_ENDPOINT`/`S3_BUCKET`/`S3_ACCESS_KEY_ID`/
+    `S3_SECRET_ACCESS_KEY`/`S3_REGION` dan `SELFIE_STORAGE_ADAPTER=s3`
+    tetap didukung sebagai fallback/override
   - `S3_ADDRESSING_STYLE` — `path` (default, `{endpoint}/{bucket}/{key}`)
     atau `virtual` (`{bucket}.{endpoint-host}/{key}`) bila IS3
     menolak path-style saat uji nyata
@@ -123,7 +126,7 @@ defmodule Hris.Attendance.Storage.S3 do
   # Path-style: {endpoint}/{bucket}/{key}; virtual-host:
   # {scheme}://{bucket}.{endpoint-host}[:port]/{key}.
   def request_target(cfg, key) do
-    uri = URI.parse(String.trim_trailing(cfg.endpoint, "/"))
+    uri = cfg.endpoint |> Hris.Attendance.Storage.normalize_endpoint() |> URI.parse()
 
     {host, path} =
       case cfg.addressing_style do

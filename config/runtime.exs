@@ -34,38 +34,18 @@ if factory_lat && factory_lng && factory_radius do
     radius_m: factory_radius |> Float.parse() |> elem(0)
 end
 
-# Selfie check-in (FR-03): SELFIE_STORAGE_ADAPTER=local (dev/test saja)
-# atau s3 (produksi, object storage S3-compatible; provider diputuskan
-# IDCloudHost IS3 19 Des 2026, bucket privat, uji nyata menunggu secret).
-# S3_ADDRESSING_STYLE=path (default) atau virtual bila provider menolak
-# path-style. Tanpa SELFIE_STORAGE_ADAPTER di produksi, adapter lokal
-# dev/test tetap aktif TAPI banner Absensi HR + log boot memperingatkan
-# (pagar pengaman, check-in tidak diblokir).
-addressing_style =
-  case System.get_env("S3_ADDRESSING_STYLE") do
-    nil -> "path"
-    style when style in ["path", "virtual"] -> style
-    other -> raise "S3_ADDRESSING_STYLE harus path atau virtual, bukan: #{inspect(other)}"
-  end
-
-case System.get_env("SELFIE_STORAGE_ADAPTER") do
-  "s3" ->
-    config :hris, :selfie_storage,
-      adapter: Hris.Attendance.Storage.S3,
-      s3_endpoint: System.get_env("S3_ENDPOINT"),
-      s3_bucket: System.get_env("S3_BUCKET"),
-      s3_access_key_id: System.get_env("S3_ACCESS_KEY_ID"),
-      s3_secret_access_key: System.get_env("S3_SECRET_ACCESS_KEY"),
-      s3_region: System.get_env("S3_REGION") || "auto",
-      s3_addressing_style: addressing_style
-
-  "local" ->
-    config :hris, :selfie_storage,
-      adapter: Hris.Attendance.Storage.Local,
-      local_dir: System.get_env("SELFIE_LOCAL_DIR") || "priv/uploads/selfies"
-
-  _ ->
-    :ok
+# Selfie check-in (FR-03): konfigurasi bucket disamakan dengan
+# Singharsa (19 Des 2026) — Fly secrets R2_ENDPOINT, R2_BUCKET
+# (bucket privat terpisah mis. hris-selfie, BUKAN bucket Singharsa),
+# R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY; lengkap = adapter S3
+# otomatis, region "auto", endpoint bare-host dinormalisasi https://.
+# Nama lama S3_*/SELFIE_STORAGE_ADAPTER tetap didukung (override).
+# Tanpa secret di produksi, adapter lokal dev/test tetap aktif TAPI
+# banner Absensi HR + log boot memperingatkan (pagar pengaman,
+# check-in tidak diblokir). Resolusi murni + test di
+# Hris.Attendance.Storage.config_from_env/1.
+if selfie_storage = Hris.Attendance.Storage.config_from_env(System.get_env()) do
+  config :hris, :selfie_storage, selfie_storage
 end
 
 # Lembur (FR-05): batas akumulasi per bulan dalam menit (OI-05 TBD).

@@ -82,6 +82,91 @@ defmodule Hris.StorageTest do
     end
   end
 
+  describe "config_from_env/1 pola Singharsa (R2_*)" do
+    @r2_env %{
+      "R2_ENDPOINT" => "is3.example.id",
+      "R2_BUCKET" => "hris-selfie",
+      "R2_ACCESS_KEY_ID" => "AKIDEXAMPLE",
+      "R2_SECRET_ACCESS_KEY" => "secret-example"
+    }
+
+    test "R2_* lengkap -> adapter S3 otomatis, region auto, bare-host dinormalisasi" do
+      config = Storage.config_from_env(@r2_env)
+
+      assert config[:adapter] == S3
+      assert config[:s3_endpoint] == "https://is3.example.id"
+      assert config[:s3_bucket] == "hris-selfie"
+      assert config[:s3_region] == "auto"
+      assert config[:s3_addressing_style] == "path"
+
+      put_config(config, :prod)
+      assert Storage.status() == :s3
+      refute Storage.production_warning?()
+    end
+
+    test "S3_* lama menang sebagai override di atas R2_*" do
+      env =
+        Map.merge(@r2_env, %{
+          "S3_ENDPOINT" => "https://s3.example.id/",
+          "S3_BUCKET" => "bucket-lain",
+          "S3_REGION" => "id-jkt-1",
+          "S3_ADDRESSING_STYLE" => "virtual"
+        })
+
+      config = Storage.config_from_env(env)
+      assert config[:s3_endpoint] == "https://s3.example.id"
+      assert config[:s3_bucket] == "bucket-lain"
+      assert config[:s3_access_key_id] == "AKIDEXAMPLE"
+      assert config[:s3_region] == "id-jkt-1"
+      assert config[:s3_addressing_style] == "virtual"
+    end
+
+    test "cara lama SELFIE_STORAGE_ADAPTER=s3 + S3_* tetap jalan" do
+      config =
+        Storage.config_from_env(%{
+          "SELFIE_STORAGE_ADAPTER" => "s3",
+          "S3_ENDPOINT" => "https://is3.example.id",
+          "S3_BUCKET" => "hris-selfie",
+          "S3_ACCESS_KEY_ID" => "AKIDEXAMPLE",
+          "S3_SECRET_ACCESS_KEY" => "secret-example",
+          "S3_REGION" => "id-jkt-1"
+        })
+
+      put_config(config, :prod)
+      assert Storage.status() == :s3
+    end
+
+    test "R2_* tidak lengkap -> :s3_not_configured + peringatan produksi jujur" do
+      config = Storage.config_from_env(%{"R2_ENDPOINT" => "is3.example.id"})
+      assert config[:adapter] == S3
+
+      put_config(config, :prod)
+      assert Storage.status() == :s3_not_configured
+      assert Storage.production_warning?()
+
+      log = capture_log(fn -> Storage.warn_if_production_unsafe() end)
+      assert log =~ "R2_ENDPOINT"
+      assert log =~ "R2_BUCKET"
+    end
+
+    test "tanpa env storage -> nil; local eksplisit tetap lokal" do
+      assert Storage.config_from_env(%{}) == nil
+      assert Storage.config_from_env(%{"R2_BUCKET" => "  "}) == nil
+
+      config =
+        Storage.config_from_env(Map.put(@r2_env, "SELFIE_STORAGE_ADAPTER", "local"))
+
+      assert config[:adapter] == Storage.Local
+    end
+
+    test "normalize_endpoint bare-host dan yang sudah berskema" do
+      assert Storage.normalize_endpoint("is3.example.id") == "https://is3.example.id"
+      assert Storage.normalize_endpoint("is3.example.id/") == "https://is3.example.id"
+      assert Storage.normalize_endpoint("https://is3.example.id/") == "https://is3.example.id"
+      assert Storage.normalize_endpoint(nil) == nil
+    end
+  end
+
   describe "S3 addressing style + signing" do
     defp cfg(style) do
       %{
@@ -100,6 +185,14 @@ defmodule Hris.StorageTest do
       assert target.url == "https://is3.example.id/hris-selfie/selfies/7/2026-12-19/abc.jpg"
       assert target.host == "is3.example.id"
       assert target.path == "/hris-selfie/selfies/7/2026-12-19/abc.jpg"
+    end
+
+    test "endpoint bare-host dinormalisasi https di request_target" do
+      target =
+        S3.request_target(%{cfg("path") | endpoint: "is3.example.id"}, "selfies/7/x.jpg")
+
+      assert target.url == "https://is3.example.id/hris-selfie/selfies/7/x.jpg"
+      assert target.host == "is3.example.id"
     end
 
     test "virtual-host: {bucket}.{host}/{key}" do

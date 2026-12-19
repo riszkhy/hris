@@ -113,7 +113,8 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
           storage (IDCloudHost IS3, OI-13). File yang ter-upload saat ini bisa
           hilang saat deploy/restart dan "Lihat selfie" bisa gagal membuka
           file lama. Check-in tetap berjalan, tapi jangan anggap file-nya
-          permanen sampai secret S3 terpasang dan teruji.
+          permanen sampai secret R2_ENDPOINT/R2_BUCKET/R2_ACCESS_KEY_ID/
+          R2_SECRET_ACCESS_KEY terpasang dan teruji.
         </p>
       </div>
 

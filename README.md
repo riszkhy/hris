@@ -146,10 +146,14 @@ Keputusan desain Sprint 3 (konfigurasi/TBD, bukan keputusan bisnis):
   karangan di kode/seed.
 - **Selfie + surat dokter (OI-13: IDCloudHost IS3, disetujui
   19 Des 2026):** `Hris.Attendance.Storage` behaviour. Produksi:
-  bucket privat terpisah (mis. `hris-selfie`, tanpa public-read) +
-  `SELFIE_STORAGE_ADAPTER=s3`, `S3_ENDPOINT`, `S3_BUCKET`,
-  `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, opsional
-  `S3_ADDRESSING_STYLE=path|virtual` (default `path`) — adapter S3
+  bucket privat terpisah (mis. `hris-selfie`, tanpa public-read,
+  bukan bucket Singharsa) + Fly secrets pola Singharsa
+  `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`,
+  `R2_SECRET_ACCESS_KEY` (lengkap = adapter S3 otomatis, region
+  default `auto`, endpoint bare-host dinormalisasi `https://`;
+  nama lama `S3_*`/`SELFIE_STORAGE_ADAPTER=s3` tetap didukung
+  sebagai override, opsional `S3_ADDRESSING_STYLE=path|virtual`
+  default `path`) — adapter S3
   SigV4 via Req, tanpa dependensi AWS. Dipilih tapi belum
   dikonfigurasi = error jelas, tidak fallback ke disk lokal.
   Adapter lokal (`priv/uploads/selfies`, gitignored) hanya dev/test;

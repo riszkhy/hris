@@ -110,7 +110,7 @@ config :hris, :factory, lat: nil, lng: nil, radius_m: nil
 
 # Selfie check-in (FR-03): produksi object storage S3-compatible
 # (provider TBD OI-13); adapter lokal hanya dev/test. Dipilih lewat
-# env SELFIE_STORAGE_ADAPTER di runtime.exs.
+# env R2_* (pola Singharsa; S3_* lama tetap didukung) di runtime.exs.
 config :hris, :selfie_storage,
   adapter: Hris.Attendance.Storage.Local,
   local_dir: "priv/uploads/selfies"

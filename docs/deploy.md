@@ -58,9 +58,8 @@ fly secrets set DATABASE_SSL=verify
 # 4. Secret perusahaan (nilai dari checklist go-live di bawah).
 fly secrets set \
   FACTORY_LAT=... FACTORY_LNG=... FACTORY_RADIUS_M=... \
-  SELFIE_STORAGE_ADAPTER=s3 S3_ENDPOINT=... S3_BUCKET=hris-selfie \
-  S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... S3_REGION=... \
-  S3_ADDRESSING_STYLE=path \
+  R2_ENDPOINT=... R2_BUCKET=hris-selfie \
+  R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... \
   OVERTIME_MONTHLY_CAP_MINUTES=... OVERTIME_RATE_PER_HOUR=... \
   OVERTIME_FLAT_RATE=... OVERTIME_DAILY_FLAT_PER_HOUR=... \
   OVERTIME_HOLIDAY_MULTIPLIER=... \
@@ -153,10 +152,12 @@ tanpa sebagian di antaranya, tapi fitur terkait menampilkan status
       terpisah, mis. `hris-selfie`, TANPA ACL public-read — selfie
       dan surat dokter hanya disajikan controller terautentikasi;
       (2) buat access key/secret IS3 untuk bucket itu; (3) pasang
-      Fly secrets `SELFIE_STORAGE_ADAPTER=s3`, `S3_ENDPOINT` dan
-      `S3_REGION` (salin dari konsol IDCloudHost), `S3_BUCKET`,
-      `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`,
-      `S3_ADDRESSING_STYLE=path`; (4) deploy run baru. Sesudahnya
+      Fly secrets pola Singharsa `R2_ENDPOINT`, `R2_BUCKET`
+      (bucket privat terpisah mis. `hris-selfie`, bukan bucket
+      Singharsa; nilai endpoint/key sama dengan Singharsa boleh),
+      `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` — lengkap = adapter
+      S3 otomatis, region default `auto`, endpoint bare-host
+      dinormalisasi `https://`; (4) deploy run baru. Sesudahnya
       wajib uji nyata sebelum diklaim jalan: upload selfie uji →
       baca balik lewat aplikasi → hapus, URL langsung objek harus
       403, banner penyimpanan di Absensi HR hilang, log boot bersih.

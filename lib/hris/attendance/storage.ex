@@ -14,11 +14,15 @@ defmodule Hris.Attendance.Storage do
     lewat controller terautentikasi (HR / karyawan pemilik), tidak
     pernah static publik.
   - `Hris.Attendance.Storage.S3` — S3-compatible via HTTP SigV4
-    (Req, tanpa dependensi AWS berat). Dipilih lewat env
-    `SELFIE_STORAGE_ADAPTER=s3` + `S3_ENDPOINT`, `S3_BUCKET`,
-    `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`.
-    Bila dipilih tapi belum dikonfigurasi, operasi gagal dengan
-    error jelas — tidak diam-diam jatuh ke disk lokal.
+    (Req, tanpa dependensi AWS berat). Konfigurasi env disamakan
+    dengan Singharsa (19 Des 2026): `R2_ENDPOINT`, `R2_BUCKET`,
+    `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` — lengkap = adapter
+    S3 otomatis, region default `"auto"`, endpoint bare-host
+    dinormalisasi `https://`. Nama lama `S3_ENDPOINT`/`S3_BUCKET`/
+    `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`/`S3_REGION` dan
+    `SELFIE_STORAGE_ADAPTER=s3` tetap didukung sebagai
+    fallback/override. Bila konfigurasi belum lengkap, operasi
+    gagal dengan error jelas — tidak diam-diam jatuh ke disk lokal.
   """
 
   @callback put(key :: String.t(), binary :: binary(), content_type :: String.t()) ::
@@ -83,12 +87,84 @@ defmodule Hris.Attendance.Storage do
         "PENYIMPANAN SELFIE/SURAT DOKTER BELUM DIKONFIGURASI (status: #{status()}): " <>
           "produksi belum memakai object storage S3 (IDCloudHost IS3). " <>
           "File selfie check-in dan surat dokter bisa hilang saat deploy/restart. " <>
-          "Pasang Fly secrets SELFIE_STORAGE_ADAPTER=s3, S3_ENDPOINT, S3_BUCKET, " <>
-          "S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION. Check-in tidak diblokir."
+          "Pasang Fly secrets R2_ENDPOINT, R2_BUCKET (bucket privat terpisah, " <>
+          "mis. hris-selfie), R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY. " <>
+          "Check-in tidak diblokir."
       )
     end
 
     status()
+  end
+
+  @doc """
+  Resolusi konfigurasi storage dari env (murni, untuk `runtime.exs`
+  dan test). Pola sama dengan Singharsa: `R2_ENDPOINT`, `R2_BUCKET`,
+  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` adalah konfigurasi
+  utama; lengkap = adapter S3 otomatis tanpa `SELFIE_STORAGE_ADAPTER`.
+  Nama lama `S3_*` tetap didukung dan menang sebagai override bila
+  diisi; `S3_REGION` kosong = `"auto"`; endpoint bare-host (tanpa
+  skema) dinormalisasi `https://`; addressing style default `path`.
+  `SELFIE_STORAGE_ADAPTER=local` eksplisit tetap lokal (dev/test).
+  Sebagian `R2_*`/`S3_*` terisi = adapter S3 belum lengkap, sehingga
+  status jujur `:s3_not_configured`, bukan diam-diam lokal.
+  Mengembalikan keyword config, atau `nil` bila tidak ada env storage
+  (config bawaan lokal dev/test dipertahankan).
+  """
+  def config_from_env(env) when is_map(env) do
+    get = fn key ->
+      case Map.get(env, key) do
+        value when is_binary(value) -> if String.trim(value) == "", do: nil, else: value
+        _ -> nil
+      end
+    end
+
+    style =
+      case get.("S3_ADDRESSING_STYLE") do
+        nil -> "path"
+        style when style in ["path", "virtual"] -> style
+        other -> raise "S3_ADDRESSING_STYLE harus path atau virtual, bukan: #{inspect(other)}"
+      end
+
+    endpoint = get.("S3_ENDPOINT") || get.("R2_ENDPOINT")
+    bucket = get.("S3_BUCKET") || get.("R2_BUCKET")
+    access_key_id = get.("S3_ACCESS_KEY_ID") || get.("R2_ACCESS_KEY_ID")
+    secret_access_key = get.("S3_SECRET_ACCESS_KEY") || get.("R2_SECRET_ACCESS_KEY")
+
+    cond do
+      get.("SELFIE_STORAGE_ADAPTER") == "local" ->
+        [
+          adapter: Hris.Attendance.Storage.Local,
+          local_dir: get.("SELFIE_LOCAL_DIR") || "priv/uploads/selfies"
+        ]
+
+      get.("SELFIE_STORAGE_ADAPTER") == "s3" or endpoint || bucket || access_key_id ||
+          secret_access_key ->
+        [
+          adapter: Hris.Attendance.Storage.S3,
+          s3_endpoint: normalize_endpoint(endpoint),
+          s3_bucket: bucket,
+          s3_access_key_id: access_key_id,
+          s3_secret_access_key: secret_access_key,
+          s3_region: get.("S3_REGION") || "auto",
+          s3_addressing_style: style
+        ]
+
+      true ->
+        nil
+    end
+  end
+
+  @doc "Normalisasi endpoint bare-host menjadi `https://host` (pola Singharsa)."
+  def normalize_endpoint(nil), do: nil
+
+  def normalize_endpoint(endpoint) when is_binary(endpoint) do
+    endpoint = endpoint |> String.trim() |> String.trim_trailing("/")
+
+    if String.contains?(endpoint, "://") do
+      endpoint
+    else
+      "https://" <> endpoint
+    end
   end
 
   def put(key, binary, content_type), do: adapter().put(key, binary, content_type)
