@@ -38,6 +38,11 @@ defmodule HrisWeb.SettingLiveTest do
     assert has_element?(view, "#sidebar-setting")
     assert has_element?(view, "#create-user-form")
     assert has_element?(view, "#users-table")
+    # Proporsi tulisan: H1 jelas di atas H2, badge role tidak wrap,
+    # header tabel kecil uppercase, status tampil sebagai badge
+    assert has_element?(view, ".setting-page h1.text-3xl")
+    assert html =~ "whitespace-nowrap"
+    assert html =~ "uppercase tracking-wide"
     # Poles mobile: kartu HP berdampingan tabel desktop, ID tidak duplikat
     assert has_element?(view, "#pending-mobile-#{pending.id}")
     assert has_element?(view, "#approve-form-#{pending.id}-mobile")

@@ -106,3 +106,22 @@
 
 /* Sprint 9: permukaan halaman netral hangat, kartu konten di layout. */
 body { background-color: var(--color-base-200); }
+
+/* Proporsi tulisan Setting (19 Des 2026): label form terbaca (bukan
+   11-12px muted), input/select/tombol sebaris sama tinggi 44px,
+   badge tidak wrap, sel tabel rata atas. Khusus .setting-page. */
+.setting-page .label {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
+}
+.setting-page .input,
+.setting-page .select,
+.setting-page .btn {
+  height: 2.75rem;
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+}
+.setting-page .badge { white-space: nowrap; }
+.setting-page table td { vertical-align: top; }

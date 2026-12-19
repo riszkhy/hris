@@ -225,44 +225,48 @@ defmodule HrisWeb.SettingLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path="/setting">
-      <.header>
-        Setting
-        <:subtitle>Khusus System Admin: pengguna, role & izin, audit.</:subtitle>
-      </.header>
+      <div class="setting-page">
+        <header class="pb-4">
+          <h1 class="text-3xl font-bold leading-9 text-primary">Setting</h1>
+          <p class="mt-1 text-sm text-base-content/70">
+            Khusus System Admin: pengguna, role & izin, audit.
+          </p>
+        </header>
 
-      <div class="tabs tabs-boxed mt-2" role="tablist">
-        <.link
-          navigate={~p"/setting/pengguna"}
-          id="tab-pengguna"
-          class={["tab min-h-11", @live_action == :pengguna && "tab-active"]}
-        >
-          Pengguna
-          <span :if={@pending != []} class="badge badge-warning badge-sm ms-1">{length(@pending)}</span>
-        </.link>
-        <.link
-          navigate={~p"/setting/peran"}
-          id="tab-peran"
-          class={["tab min-h-11", @live_action == :peran && "tab-active"]}
-        >
-          Peran & Izin
-        </.link>
-        <.link
-          navigate={~p"/setting/audit"}
-          id="tab-audit"
-          class={["tab min-h-11", @live_action == :audit && "tab-active"]}
-        >
-          Audit
-        </.link>
+        <div class="tabs tabs-boxed mt-1 text-sm font-medium" role="tablist">
+          <.link
+            navigate={~p"/setting/pengguna"}
+            id="tab-pengguna"
+            class={["tab min-h-11", @live_action == :pengguna && "tab-active"]}
+          >
+            Pengguna
+            <span :if={@pending != []} class="badge badge-warning badge-sm ms-1">{length(@pending)}</span>
+          </.link>
+          <.link
+            navigate={~p"/setting/peran"}
+            id="tab-peran"
+            class={["tab min-h-11", @live_action == :peran && "tab-active"]}
+          >
+            Peran & Izin
+          </.link>
+          <.link
+            navigate={~p"/setting/audit"}
+            id="tab-audit"
+            class={["tab min-h-11", @live_action == :audit && "tab-active"]}
+          >
+            Audit
+          </.link>
+        </div>
+
+        <%= case @live_action do %>
+          <% :pengguna -> %>
+            <.pengguna_tab {assigns} />
+          <% :peran -> %>
+            <.peran_tab {assigns} />
+          <% :audit -> %>
+            <.audit_tab {assigns} />
+        <% end %>
       </div>
-
-      <%= case @live_action do %>
-        <% :pengguna -> %>
-          <.pengguna_tab {assigns} />
-        <% :peran -> %>
-          <.peran_tab {assigns} />
-        <% :audit -> %>
-          <.audit_tab {assigns} />
-      <% end %>
     </Layouts.app>
     """
   end
@@ -270,7 +274,9 @@ defmodule HrisWeb.SettingLive.Index do
   defp pengguna_tab(assigns) do
     ~H"""
     <section :if={@pending != []} id="pending-registrations" class="mt-4">
-      <h2 class="text-lg font-semibold">Antrean persetujuan registrasi ({length(@pending)})</h2>
+      <h2 class="text-lg font-semibold leading-7">
+        Antrean persetujuan registrasi ({length(@pending)})
+      </h2>
 
       <%!-- HP: kartu per pendaftar, form full-width (poles mobile 16 Des 2026) --%>
       <div class="mt-3 space-y-3 md:hidden">
@@ -280,7 +286,7 @@ defmodule HrisWeb.SettingLive.Index do
           class="rounded-box p-4 ring-1 ring-base-300"
         >
           <p class="font-semibold break-all">{user.email}</p>
-          <p class="text-sm text-base-content/60">
+          <p class="text-xs leading-5 text-base-content/60">
             Daftar {Calendar.strftime(user.inserted_at, "%d/%m/%Y %H:%M")}
           </p>
           <.approve_form user={user} roles={@roles} employees={@employees} suffix="-mobile" />
@@ -291,13 +297,24 @@ defmodule HrisWeb.SettingLive.Index do
         <table class="table">
           <thead>
             <tr>
-              <th>Email</th><th>Daftar</th><th>Role</th><th>Karyawan</th><th></th>
+              <th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Email
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Daftar
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Role
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Karyawan
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+              </th>
             </tr>
           </thead>
           <tbody>
-            <tr :for={user <- @pending} id={"pending-#{user.id}"}>
+            <tr :for={user <- @pending} class="align-top" id={"pending-#{user.id}"}>
               <td>{user.email}</td>
-              <td>{Calendar.strftime(user.inserted_at, "%d/%m/%Y %H:%M")}</td>
+              <td class="whitespace-nowrap">
+                {Calendar.strftime(user.inserted_at, "%d/%m/%Y %H:%M")}
+              </td>
               <td colspan="3">
                 <.approve_form user={user} roles={@roles} employees={@employees} suffix="" />
               </td>
@@ -308,7 +325,7 @@ defmodule HrisWeb.SettingLive.Index do
     </section>
 
     <section class="mt-6">
-      <h2 class="text-lg font-semibold">Buat akun</h2>
+      <h2 class="text-lg font-semibold leading-7">Buat akun</h2>
       <.form
         for={%{}}
         as={:user}
@@ -344,13 +361,13 @@ defmodule HrisWeb.SettingLive.Index do
           Buat akun
         </.button>
       </.form>
-      <p class="mt-1 text-sm text-base-content/60">
+      <p class="mt-1 text-xs leading-5 text-base-content/60">
         Password sementara wajib diganti pengguna saat login pertama.
       </p>
     </section>
 
     <section class="mt-6">
-      <h2 class="text-lg font-semibold">Semua pengguna</h2>
+      <h2 class="text-lg font-semibold leading-7">Semua pengguna</h2>
       <.form
         for={%{}}
         as={:filter}
@@ -390,12 +407,20 @@ defmodule HrisWeb.SettingLive.Index do
         >
           <p class="font-semibold break-all">{user.email}</p>
           <p class="mt-1 flex flex-wrap gap-1">
-            <span class="badge badge-outline">{user.role.name}</span>
-            <span class="badge badge-ghost">{User.status_label(user.status)}</span>
-            <span :if={user.must_change_password} class="badge badge-warning badge-sm">
+            <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">{user.role.name}</span>
+            <span class="badge badge-ghost h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">{User.status_label(
+              user.status
+            )}</span>
+            <span
+              :if={user.must_change_password}
+              class="badge badge-warning h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+            >
               wajib ganti password
             </span>
-            <span :if={!user.confirmed_at} class="badge badge-ghost badge-sm">
+            <span
+              :if={!user.confirmed_at}
+              class="badge badge-ghost h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+            >
               belum terkonfirmasi
             </span>
           </p>
@@ -427,7 +452,7 @@ defmodule HrisWeb.SettingLive.Index do
             />
           </div>
         </article>
-        <p :if={@users == []} class="text-sm text-base-content/60">
+        <p :if={@users == []} class="text-xs leading-5 text-base-content/60">
           Tidak ada pengguna yang cocok dengan filter.
         </p>
       </div>
@@ -436,23 +461,47 @@ defmodule HrisWeb.SettingLive.Index do
         <table class="table" id="users-table">
           <thead>
             <tr>
-              <th>Email</th><th>Role</th><th>Status</th><th>Karyawan</th><th>Dibuat</th><th>
+              <th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Email
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Role
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Status
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Karyawan
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Dibuat
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
                 Login terakhir
-              </th><th>Aksi</th>
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Aksi
+              </th>
             </tr>
           </thead>
           <tbody>
-            <tr :for={user <- @users} id={"user-#{user.id}"}>
-              <td>
+            <tr :for={user <- @users} class="align-top" id={"user-#{user.id}"}>
+              <td class="break-all">
                 {user.email}
-                <span :if={user.must_change_password} class="badge badge-warning badge-sm">wajib ganti password</span>
-                <span :if={!user.confirmed_at} class="badge badge-ghost badge-sm">belum terkonfirmasi</span>
+                <span
+                  :if={user.must_change_password}
+                  class="badge badge-warning h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+                >wajib ganti password</span>
+                <span
+                  :if={!user.confirmed_at}
+                  class="badge badge-ghost h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+                >belum terkonfirmasi</span>
               </td>
-              <td><span class="badge badge-outline">{user.role.name}</span></td>
-              <td>{User.status_label(user.status)}</td>
-              <td>{user.employee_name || "-"}</td>
-              <td>{Calendar.strftime(user.inserted_at, "%d/%m/%Y")}</td>
               <td>
+                <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">{user.role.name}</span>
+              </td>
+              <td>
+                <span class="badge badge-ghost h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">{User.status_label(
+                  user.status
+                )}</span>
+              </td>
+              <td>{user.employee_name || "-"}</td>
+              <td class="whitespace-nowrap">{Calendar.strftime(user.inserted_at, "%d/%m/%Y")}</td>
+              <td class="whitespace-nowrap">
                 {if @last_logins[user.id],
                   do: Calendar.strftime(@last_logins[user.id], "%d/%m/%Y %H:%M"),
                   else: "belum pernah"}
@@ -625,7 +674,7 @@ defmodule HrisWeb.SettingLive.Index do
   defp peran_tab(assigns) do
     ~H"""
     <section class="mt-4">
-      <h2 class="text-lg font-semibold">Buat role custom</h2>
+      <h2 class="text-lg font-semibold leading-7">Buat role custom</h2>
       <.form
         for={%{}}
         as={:role}
@@ -646,8 +695,11 @@ defmodule HrisWeb.SettingLive.Index do
     >
       <div class="flex flex-wrap items-center gap-2">
         <h3 class="text-base font-semibold">{role.name}</h3>
-        <span class="badge badge-outline">{role.slug}</span>
-        <span :if={role.builtin} class="badge badge-neutral badge-sm">bawaan</span>
+        <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">{role.slug}</span>
+        <span
+          :if={role.builtin}
+          class="badge badge-neutral h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+        >bawaan</span>
         <.button
           :if={!role.builtin}
           class="btn btn-error btn-outline btn-sm ms-auto min-h-11"
@@ -676,7 +728,7 @@ defmodule HrisWeb.SettingLive.Index do
           disabled={role.builtin}
         />
         <.button class="min-h-11">Simpan nama role</.button>
-        <span :if={role.builtin} class="text-sm text-base-content/60">
+        <span :if={role.builtin} class="text-xs leading-5 text-base-content/60">
           Slug role bawaan terkunci.
         </span>
       </.form>
@@ -710,7 +762,7 @@ defmodule HrisWeb.SettingLive.Index do
         <.button :if={role.slug != "system_admin"} variant="primary" class="mt-3 min-h-11">
           Simpan izin {role.name}
         </.button>
-        <p :if={role.slug == "system_admin"} class="mt-2 text-sm text-base-content/60">
+        <p :if={role.slug == "system_admin"} class="mt-2 text-xs leading-5 text-base-content/60">
           System Admin selalu punya semua izin + Setting; tidak bisa dikurangi.
         </p>
       </.form>
@@ -721,7 +773,7 @@ defmodule HrisWeb.SettingLive.Index do
   defp audit_tab(assigns) do
     ~H"""
     <section class="mt-4">
-      <h2 class="text-lg font-semibold">Audit perubahan Setting</h2>
+      <h2 class="text-lg font-semibold leading-7">Audit perubahan Setting</h2>
 
       <%!-- HP: kartu ringkas per catatan audit --%>
       <div class="mt-3 space-y-3 md:hidden">
@@ -731,8 +783,8 @@ defmodule HrisWeb.SettingLive.Index do
           class="rounded-box p-4 ring-1 ring-base-300"
         >
           <p class="flex flex-wrap items-center gap-2">
-            <span class="badge badge-outline">{log.action}</span>
-            <span class="text-sm text-base-content/60">
+            <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">{log.action}</span>
+            <span class="text-xs leading-5 text-base-content/60">
               {Calendar.strftime(log.inserted_at, "%d/%m/%Y %H:%M")}
             </span>
           </p>
@@ -757,12 +809,24 @@ defmodule HrisWeb.SettingLive.Index do
         <table class="table" id="audit-table">
           <thead>
             <tr>
-              <th>Waktu</th><th>Pelaku</th><th>Aksi</th><th>Target</th><th>Detail</th>
+              <th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Waktu
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Pelaku
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Aksi
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Target
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Detail
+              </th>
             </tr>
           </thead>
           <tbody>
-            <tr :for={log <- @audit_logs} id={"audit-#{log.id}"}>
-              <td>{Calendar.strftime(log.inserted_at, "%d/%m/%Y %H:%M")}</td>
+            <tr :for={log <- @audit_logs} class="align-top" id={"audit-#{log.id}"}>
+              <td class="whitespace-nowrap">
+                {Calendar.strftime(log.inserted_at, "%d/%m/%Y %H:%M")}
+              </td>
               <td>{log.actor && log.actor.email}</td>
               <td>{log.action}</td>
               <td>{log.target}</td>
@@ -771,7 +835,7 @@ defmodule HrisWeb.SettingLive.Index do
           </tbody>
         </table>
       </div>
-      <p :if={@audit_logs == []} class="mt-2 text-sm text-base-content/60">
+      <p :if={@audit_logs == []} class="mt-2 text-xs leading-5 text-base-content/60">
         Belum ada perubahan Setting tercatat.
       </p>
     </section>
