@@ -42,7 +42,7 @@ defmodule HrisWeb.SettingLiveTest do
     # header tabel kecil uppercase, status tampil sebagai badge
     assert has_element?(view, ".setting-page h1.text-3xl")
     assert html =~ "whitespace-nowrap"
-    assert has_element?(view, "#users-table th.min-w-\\[16rem\\]")
+    assert has_element?(view, "#users-table th.min-w-\\[13rem\\]")
     assert html =~ "uppercase tracking-wide"
     # Poles mobile: kartu HP berdampingan tabel desktop, ID tidak duplikat
     assert has_element?(view, "#pending-mobile-#{pending.id}")

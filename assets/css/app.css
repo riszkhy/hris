@@ -146,6 +146,19 @@ body { background-color: var(--color-base-200); }
 }
 .table td { vertical-align: top; }
 
+/* Tabel pengguna Setting rapat (19 Des 2026): muat panel desktop
+   tanpa scroll horizontal — padding sel kecil, label mini di form
+   aksi, kontrol sm benar-benar 36px (aturan global 44px di atas
+   tidak menimpa varian sm). Kartu mobile tidak terpengaruh. */
+#users-table :where(th, td) { padding-inline: 0.5rem; }
+#users-table .label { font-size: 0.75rem; line-height: 1rem; margin-bottom: 0.125rem; }
+#users-table .fieldset { margin-bottom: 0; }
+.input.input-sm,
+.select.select-sm {
+  height: 2.25rem;
+  min-height: 2.25rem;
+}
+
 /* Sidebar menyatu panel + collapse (19 Des 2026): desktop saja.
    State di html[data-sidebar] (localStorage "hris:sidebar", diset
    sebelum paint di root layout + toggle di app.js). Mode ciut:

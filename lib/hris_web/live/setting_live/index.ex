@@ -461,7 +461,7 @@ defmodule HrisWeb.SettingLive.Index do
         <table class="table" id="users-table">
           <thead>
             <tr>
-              <th class="min-w-[16rem] text-xs font-semibold uppercase tracking-wide text-base-content/60">
+              <th class="min-w-[13rem] max-w-[13rem] text-xs font-semibold uppercase tracking-wide text-base-content/60">
                 Email
               </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
                 Role
@@ -470,9 +470,7 @@ defmodule HrisWeb.SettingLive.Index do
               </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
                 Karyawan
               </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
-                Dibuat
-              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
-                Login terakhir
+                Aktivitas
               </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
                 Aksi
               </th>
@@ -480,7 +478,7 @@ defmodule HrisWeb.SettingLive.Index do
           </thead>
           <tbody>
             <tr :for={user <- @users} class="align-top" id={"user-#{user.id}"}>
-              <td class="min-w-[16rem] break-all">
+              <td class="min-w-[13rem] max-w-[13rem] break-all">
                 {user.email}
                 <span
                   :if={user.must_change_password}
@@ -499,14 +497,16 @@ defmodule HrisWeb.SettingLive.Index do
                   user.status
                 )}</span>
               </td>
-              <td>{user.employee_name || "-"}</td>
-              <td class="whitespace-nowrap">{Calendar.strftime(user.inserted_at, "%d/%m/%Y")}</td>
-              <td class="whitespace-nowrap">
+              <td class="max-w-[8rem] break-words">{user.employee_name || "-"}</td>
+              <td class="whitespace-nowrap text-xs leading-5">
+                <span class="text-base-content/60">Dibuat</span>
+                {Calendar.strftime(user.inserted_at, "%d/%m/%Y")}<br />
+                <span class="text-base-content/60">Login</span>
                 {if @last_logins[user.id],
                   do: Calendar.strftime(@last_logins[user.id], "%d/%m/%Y %H:%M"),
                   else: "belum pernah"}
               </td>
-              <td>
+              <td class="w-[20rem] min-w-[20rem]">
                 <.user_actions
                   user={user}
                   roles={@roles}
@@ -584,27 +584,31 @@ defmodule HrisWeb.SettingLive.Index do
 
   defp user_actions(assigns) do
     ~H"""
-    <div class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end md:gap-2">
+    <div class={["flex flex-col gap-3", @suffix == "" && "md:gap-2"]}>
       <.form
         for={%{}}
         as={:role_change}
         id={"role-form-#{@user.id}#{@suffix}"}
         phx-submit="change_role"
-        class="flex flex-col gap-1 md:flex-row md:items-end"
+        class={["flex flex-col gap-1", @suffix == "" && "md:flex-row md:items-end"]}
       >
         <input type="hidden" name="user_id" value={@user.id} />
-        <div class="w-full md:w-auto">
+        <div class={["w-full", @suffix == "" && "md:min-w-0 md:flex-1"]}>
           <.input
             name="role_id"
             type="select"
             label="Role"
             value={@user.role_id}
             options={role_options(@roles)}
+            class={@suffix == "" && "select select-sm w-full"}
             disabled={@user.id == @current_user_id}
           />
         </div>
         <.button
-          class="btn btn-primary btn-soft min-h-11 w-full md:w-auto"
+          class={[
+            "btn btn-primary btn-soft min-h-11 w-full",
+            @suffix == "" && "btn-sm shrink-0 md:min-h-9 md:w-auto"
+          ]}
           disabled={@user.id == @current_user_id}
         >
           Simpan
@@ -615,33 +619,46 @@ defmodule HrisWeb.SettingLive.Index do
         as={:link}
         id={"link-form-#{@user.id}#{@suffix}"}
         phx-submit="link_employee"
-        class="flex flex-col gap-1 md:flex-row md:items-end"
+        class={["flex flex-col gap-1", @suffix == "" && "md:flex-row md:items-end"]}
       >
         <input type="hidden" name="user_id" value={@user.id} />
-        <div class="w-full md:w-auto">
+        <div class={["w-full", @suffix == "" && "md:min-w-0 md:flex-1"]}>
           <.input
             name="employee_id"
             type="select"
             label="Karyawan"
             value={linked_employee_id(@employees, @user)}
             options={employee_options(@employees)}
+            class={@suffix == "" && "select select-sm w-full"}
           />
         </div>
-        <.button class="btn btn-primary btn-soft min-h-11 w-full md:w-auto">Tautkan</.button>
+        <.button class={[
+          "btn btn-primary btn-soft min-h-11 w-full",
+          @suffix == "" && "btn-sm shrink-0 md:min-h-9 md:w-auto"
+        ]}>Tautkan</.button>
       </.form>
       <.form
         for={%{}}
         as={:reset}
         id={"reset-form-#{@user.id}#{@suffix}"}
         phx-submit="reset_password"
-        class="flex flex-col gap-1 md:flex-row md:items-end"
+        class={["flex flex-col gap-1", @suffix == "" && "md:flex-row md:items-end"]}
       >
         <input type="hidden" name="user_id" value={@user.id} />
-        <div class="w-full md:w-auto">
-          <.input name="password" value="" type="password" label="Password sementara baru" />
+        <div class={["w-full", @suffix == "" && "md:min-w-0 md:flex-1"]}>
+          <.input
+            name="password"
+            value=""
+            type="password"
+            label="Password sementara baru"
+            class={@suffix == "" && "input input-sm w-full"}
+          />
         </div>
         <.button
-          class="btn btn-primary btn-soft min-h-11 w-full md:w-auto"
+          class={[
+            "btn btn-primary btn-soft min-h-11 w-full",
+            @suffix == "" && "btn-sm shrink-0 md:min-h-9 md:w-auto"
+          ]}
           disabled={@user.id == @current_user_id}
         >
           Reset
@@ -649,7 +666,10 @@ defmodule HrisWeb.SettingLive.Index do
       </.form>
       <.button
         :if={@user.status == "aktif"}
-        class="btn btn-error btn-outline min-h-11 w-full md:w-auto"
+        class={[
+          "btn btn-error btn-outline min-h-11 w-full",
+          @suffix == "" && "btn-sm md:min-h-9 md:w-auto md:self-start"
+        ]}
         phx-click="set_status"
         phx-value-id={@user.id}
         phx-value-status="nonaktif"
@@ -660,7 +680,10 @@ defmodule HrisWeb.SettingLive.Index do
       </.button>
       <.button
         :if={@user.status == "nonaktif"}
-        class="btn btn-success btn-outline min-h-11 w-full md:w-auto"
+        class={[
+          "btn btn-success btn-outline min-h-11 w-full",
+          @suffix == "" && "btn-sm md:min-h-9 md:w-auto md:self-start"
+        ]}
         phx-click="set_status"
         phx-value-id={@user.id}
         phx-value-status="aktif"
