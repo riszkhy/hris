@@ -1,0 +1,78 @@
+defmodule Hris.Notifications.Notification do
+  @moduledoc """
+  Kabar in-app per penerima (FR-10, Sprint 12). Isi siap-tampil
+  disimpan per penerima supaya riwayat kabar tidak berubah bila data
+  sumber berubah sesudahnya. Tanpa nominal gaji/alasan pengajuan.
+  """
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  @event_types ~w(
+    overtime_pending_supervisor overtime_pending_hr
+    overtime_approved_supervisor overtime_rejected_supervisor
+    overtime_approved_hr overtime_rejected_hr
+    leave_pending_supervisor leave_pending_hr
+    leave_approved_supervisor leave_rejected_supervisor
+    leave_approved_hr leave_rejected_hr
+    correction_submitted correction_approved correction_rejected
+    payslip_published payroll_cutoff
+    contract_expiring probation_expiring document_expiring
+    carryover_expiring carryover_expiring_summary
+    daily21_alert queue_reminder
+  )
+
+  @categories ~w(approval keputusan pengingat sistem)
+
+  schema "notifications" do
+    field :event_type, :string
+    field :category, :string
+    field :title, :string
+    field :body, :string
+    field :path, :string
+    field :entity_type, :string
+    field :entity_id, :integer
+    field :dedupe_key, :string
+    field :read_at, :utc_datetime
+
+    belongs_to :recipient_user, Hris.Accounts.User
+    has_many :deliveries, Hris.Notifications.Delivery
+
+    timestamps(type: :utc_datetime)
+  end
+
+  def event_types, do: @event_types
+  def categories, do: @categories
+
+  def category_label("approval"), do: "Approval"
+  def category_label("keputusan"), do: "Keputusan"
+  def category_label("pengingat"), do: "Pengingat"
+  def category_label("sistem"), do: "Sistem"
+  def category_label(other), do: other
+
+  def changeset(notification, attrs) do
+    notification
+    |> cast(attrs, [
+      :recipient_user_id,
+      :event_type,
+      :category,
+      :title,
+      :body,
+      :path,
+      :entity_type,
+      :entity_id,
+      :dedupe_key,
+      :read_at
+    ])
+    |> validate_required([:recipient_user_id, :event_type, :category, :title, :body, :dedupe_key])
+    |> validate_inclusion(:event_type, @event_types)
+    |> validate_inclusion(:category, @categories)
+    |> validate_length(:title, max: 200)
+    |> validate_length(:dedupe_key, max: 200)
+    |> unique_constraint([:recipient_user_id, :dedupe_key],
+      name: :notifications_recipient_dedupe_unique
+    )
+    |> assoc_constraint(:recipient_user)
+    |> check_constraint(:event_type, name: :notifications_event_type_must_be_valid)
+    |> check_constraint(:category, name: :notifications_category_must_be_valid)
+  end
+end

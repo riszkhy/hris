@@ -20,6 +20,16 @@ config :hris, :env, config_env()
 #
 # Alternatively, you can use `mix phx.gen.release` to generate a `bin/server`
 # script that automatically sets the env var above.
+# Email (FR-10 Sprint 12): alamat pengirim, mis.
+# MAIL_FROM="HRIS <no-reply@domain>" — domain harus terverifikasi di
+# Mailgun (keputusan + pemasangan secret oleh Riszkhy). Kosong =
+# fallback alamat bawaan. Dipakai email notifikasi + UserNotifier.
+if mail_from = System.get_env("MAIL_FROM") do
+  if String.trim(mail_from) != "" do
+    config :hris, :mail_from, mail_from
+  end
+end
+
 # Absensi (FR-03): area pabrik untuk validasi GPS. Koordinat/radius
 # masih TBD (OI-11); isi ketiga env ini sebelum go-live. Tanpa ini,
 # GPS dicatat sebagai not_configured dan HR melihat peringatan.

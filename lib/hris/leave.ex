@@ -46,6 +46,8 @@ defmodule Hris.Leave do
   alias Hris.Attendance.Storage
   alias Hris.Employees.Employee
   alias Hris.Leave.{Balance, Request}
+  alias Hris.Notifications
+  alias Hris.Notifications.Events
   alias Hris.Repo
 
   @annual_entitlement_days 12
@@ -438,9 +440,23 @@ defmodule Hris.Leave do
           status: status
         })
 
-      case Repo.insert(changeset) do
+      # Sprint 12 FR-10 (C1-C4): pengajuan + notifikasi antrean
+      # satu transaksi; broadcast sesudah commit.
+      result =
+        Notifications.transact(fn ->
+          case Repo.insert(changeset) do
+            {:ok, request} ->
+              _ = Events.leave_created(request)
+              {:ok, preload_request(request)}
+
+            {:error, changeset} ->
+              {:error, changeset}
+          end
+        end)
+
+      case result do
         {:ok, request} ->
-          {:ok, preload_request(request)}
+          {:ok, request}
 
         {:error, changeset} ->
           # Jangan tinggalkan lampiran yatim bila insert gagal.
@@ -601,14 +617,19 @@ defmodule Hris.Leave do
          :ok <- ensure_supervisor_actor(request, supervisor_employee, user) do
       status = if request.leave_type == "izin_mendadak", do: "disetujui", else: "menunggu_hr"
 
-      request
-      |> Request.changeset(%{
-        status: status,
-        supervisor_decided_by_id: user.id,
-        supervisor_decided_at: Attendance.utc_now()
-      })
-      |> Repo.update()
-      |> preload_result()
+      Notifications.transact(fn ->
+        with {:ok, updated} <-
+               request
+               |> Request.changeset(%{
+                 status: status,
+                 supervisor_decided_by_id: user.id,
+                 supervisor_decided_at: Attendance.utc_now()
+               })
+               |> Repo.update() do
+          _ = Events.leave_supervisor_approved(updated, user.id)
+          {:ok, preload_request(updated)}
+        end
+      end)
     end
   end
 
@@ -617,15 +638,20 @@ defmodule Hris.Leave do
     with :ok <- ensure_stage(request, "menunggu_atasan"),
          :ok <- ensure_supervisor_actor(request, supervisor_employee, user),
          :ok <- ensure_reason(reason) do
-      request
-      |> Request.changeset(%{
-        status: "ditolak",
-        supervisor_decided_by_id: user.id,
-        supervisor_decided_at: Attendance.utc_now(),
-        rejection_reason: String.trim(reason)
-      })
-      |> Repo.update()
-      |> preload_result()
+      Notifications.transact(fn ->
+        with {:ok, updated} <-
+               request
+               |> Request.changeset(%{
+                 status: "ditolak",
+                 supervisor_decided_by_id: user.id,
+                 supervisor_decided_at: Attendance.utc_now(),
+                 rejection_reason: String.trim(reason)
+               })
+               |> Repo.update() do
+          _ = Events.leave_supervisor_rejected(updated, user.id)
+          {:ok, preload_request(updated)}
+        end
+      end)
     end
   end
 
@@ -654,7 +680,9 @@ defmodule Hris.Leave do
   def approve_hr(%Request{} = request, hr_user) do
     with :ok <- ensure_stage(request, "menunggu_hr"),
          :ok <- ensure_hr_actor(request, hr_user) do
-      Repo.transaction(fn ->
+      # Sprint 12 FR-10 (C8): potong saldo + keputusan + notifikasi
+      # pemohon satu transaksi; broadcast sesudah commit.
+      Notifications.transact(fn ->
         case deduct_balance(request) do
           {:ok, deduction} ->
             request
@@ -667,12 +695,16 @@ defmodule Hris.Leave do
             })
             |> Repo.update()
             |> case do
-              {:ok, updated} -> preload_request(updated)
-              {:error, changeset} -> Repo.rollback(changeset)
+              {:ok, updated} ->
+                _ = Events.leave_hr_approved(updated, hr_user.id)
+                {:ok, preload_request(updated)}
+
+              {:error, changeset} ->
+                {:error, changeset}
             end
 
           {:error, reason} ->
-            Repo.rollback(reason)
+            {:error, reason}
         end
       end)
     end
@@ -715,15 +747,20 @@ defmodule Hris.Leave do
     with :ok <- ensure_stage(request, "menunggu_hr"),
          :ok <- ensure_hr_actor(request, hr_user),
          :ok <- ensure_reason(reason) do
-      request
-      |> Request.changeset(%{
-        status: "ditolak",
-        hr_decided_by_id: hr_user.id,
-        hr_decided_at: Attendance.utc_now(),
-        rejection_reason: String.trim(reason)
-      })
-      |> Repo.update()
-      |> preload_result()
+      Notifications.transact(fn ->
+        with {:ok, updated} <-
+               request
+               |> Request.changeset(%{
+                 status: "ditolak",
+                 hr_decided_by_id: hr_user.id,
+                 hr_decided_at: Attendance.utc_now(),
+                 rejection_reason: String.trim(reason)
+               })
+               |> Repo.update() do
+          _ = Events.leave_hr_rejected(updated, hr_user.id)
+          {:ok, preload_request(updated)}
+        end
+      end)
     end
   end
 
@@ -747,7 +784,4 @@ defmodule Hris.Leave do
   end
 
   defp ensure_reason(_reason), do: {:error, :rejection_reason_required}
-
-  defp preload_result({:ok, request}), do: {:ok, preload_request(request)}
-  defp preload_result(other), do: other
 end

@@ -115,4 +115,38 @@ defmodule Hris.Authorization do
   @doc "Preload role + permissions untuk user (dipakai jalur auth/layout)."
   def preload_user(%User{} = user), do: Repo.preload(user, role: :permissions)
   def preload_user(nil), do: nil
+
+  @doc """
+  Semua user aktif pemegang `permission` (Sprint 12 FR-10, penerima
+  notifikasi berbasis permission): termasuk role custom dan System
+  Admin (yang selalu punya semua izin). Unik per user.
+  """
+  def users_with_permission(permission) when is_binary(permission) do
+    Repo.all(
+      from u in User,
+        join: r in Role,
+        on: r.id == u.role_id,
+        left_join: rp in Hris.Accounts.RolePermission,
+        on: rp.role_id == r.id and rp.permission == ^permission,
+        where: u.status == "aktif" and (r.slug == "system_admin" or not is_nil(rp.id)),
+        distinct: true,
+        order_by: [asc: u.id]
+    )
+  end
+
+  @doc """
+  Semua user aktif dengan slug role di `slugs` (Sprint 12 FR-10:
+  penerima pengingat kontrak/probation/carryover memakai role
+  `hr`/`system_admin` sampai permission dokumen lahir Sprint 13).
+  """
+  def users_with_role_slugs(slugs) when is_list(slugs) do
+    Repo.all(
+      from u in User,
+        join: r in Role,
+        on: r.id == u.role_id,
+        where: u.status == "aktif" and r.slug in ^slugs,
+        distinct: true,
+        order_by: [asc: u.id]
+    )
+  end
 end

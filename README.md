@@ -528,3 +528,44 @@ Admin yang sudah ada di database live. Setiap unduhan tercatat di
 kunci selfie/surat dokter, atau komponen gaji di laporan selain
 payroll. Library murni Elixir tanpa binary eksternal:
 `nimble_csv`, `elixlsx`, `pdf`.
+
+## Sprint 12 — Notifikasi in-app + email (FR-10, disetujui Riszkhy 21 Des 2026)
+
+Konteks `Hris.Notifications` + tiga tabel (`notifications`,
+`notification_deliveries`, `notification_preferences`; dedupe key
+unik per penerima). Peristiwa lembur L1–L6, cuti/izin C1–C9
+(izin mendadak hanya atasan; tanpa atasan diputuskan HR), koreksi
+absensi K1–K3, slip terbit P1 (tanpa nominal), cut-off payroll P2
+ke pemegang `payroll.manage`, kontrak P3 + probation P7 rentang
+30 hari ke HR (role `hr`/`system_admin`) + atasan langsung
+(tautan atasan ke `/notifikasi`, tanpa halaman karyawan),
+carryover P5 jarak 30+7 hari (karyawan + satu ringkasan HR,
+saldo baca-saja), Harian 21 P6 sekali per tingkat per bulan.
+Tipe `document_expiring` (P4) + template disiapkan, pemicunya
+Sprint 13. **Peristiwa registrasi tidak dinotifikasi** (keputusan
+Riszkhy 21 Des 2026; kategori `sistem` tetap ada di preferensi).
+Penerima hanya akun aktif; pelaku/pemohon dilewati untuk kabar
+antrean; atasan snapshot tanpa akun aktif dialihkan ke pemegang
+permission tahap HR; karyawan tanpa akun dilewati terhitung.
+
+UI: lonceng + badge belum dibaca di sidebar desktop (termasuk
+collapse) dan header mobile, badge real-time PubSub per user di
+semua `live_session` terautentikasi, halaman `/notifikasi`
+(filter Semua/Belum dibaca, muat lagi, klik = tandai dibaca +
+navigasi, tandai semua, preferensi email per kategori; in-app
+tidak bisa dimatikan, tidak ada baris preferensi = email aktif).
+
+Email teks polos Bahasa Indonesia subjek `[HRIS] …` tanpa nominal
+gaji/alasan pengajuan, job Oban antrean `notifications: 5`
+maks 5 percobaan unik per delivery. Mailer belum terkonfigurasi
+(adapter Logger, secret Mailgun belum dipasang): delivery
+`tertunda_prasyarat`, tidak diklaim terkirim, terlihat di Setting
+→ Audit → "Email notifikasi" (hitungan 30 hari + 20 terakhir);
+yang umurnya < 7 hari dijadwalkan ulang otomatis sesudah secret
+dipasang. Alamat pengirim env `MAIL_FROM` (dipakai juga
+`UserNotifier`). Pengingat terjadwal harian 08.00 Asia/Jakarta:
+kontrak/probation, carryover, Harian 21, pengingat antrean
+approval > 2×24 jam maks 3 kali, email tertunda, retensi
+notifikasi sudah dibaca > 12 bulan (tanggal 1). Perubahan bisnis
++ notifikasi + delivery + enqueue email satu transaksi, broadcast
+sesudah commit.

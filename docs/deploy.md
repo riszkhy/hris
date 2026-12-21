@@ -63,7 +63,9 @@ fly secrets set \
   OVERTIME_MONTHLY_CAP_MINUTES=... OVERTIME_RATE_PER_HOUR=... \
   OVERTIME_FLAT_RATE=... OVERTIME_DAILY_FLAT_PER_HOUR=... \
   OVERTIME_HOLIDAY_MULTIPLIER=... \
-  BPJS_JKK_EMPLOYER_BP=...
+  BPJS_JKK_EMPLOYER_BP=... \
+  MAILGUN_API_KEY=... MAILGUN_DOMAIN=... \
+  MAIL_FROM="HRIS <no-reply@domain>"
 
 # 5. Deploy. release_command menjalankan migrasi sebelum trafik pindah.
 fly deploy
@@ -79,6 +81,19 @@ Setelah deploy pertama: buat akun HR pertama (daftar lewat
 `fly ssh console -C "/app/bin/hris remote"`, perintahnya ada di
 README), lalu impor karyawan lewat `/hr/impor-karyawan` (CSV dari
 Excel, lihat halaman impor dan dokumen pelatihan).
+
+Email notifikasi (FR-10 Sprint 12): tanpa `MAILGUN_API_KEY` +
+`MAILGUN_DOMAIN`, mailer produksi memakai adapter Logger —
+notifikasi in-app tetap jalan penuh, email tercatat
+`tertunda_prasyarat` di Setting → Audit → "Email notifikasi"
+(tidak diklaim terkirim) dan yang umurnya < 7 hari dijadwalkan
+ulang otomatis sesudah secret dipasang + deploy ulang.
+`MAIL_FROM` (mis. `HRIS <no-reply@domain>`) harus domain yang
+terverifikasi di Mailgun; kosong = alamat bawaan. Pengingat
+terjadwal notifikasi jalan harian 08.00 Asia/Jakarta (Oban cron);
+pengajuan yang sudah menunggu sebelum deploy Sprint 12 tidak
+menghasilkan kabar surut, tetapi pengingat antrean akan mengabari
+yang umurnya > 2 hari pada jalan harian pertama.
 
 Catatan: `auto_stop_machines = "off"` dan `min_machines_running = 1`
 di `fly.toml` disengaja — Oban (rollover cuti, pengingat cut-off

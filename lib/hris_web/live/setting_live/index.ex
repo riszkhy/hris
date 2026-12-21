@@ -42,6 +42,9 @@ defmodule HrisWeb.SettingLive.Index do
     |> assign(:audit_logs, Setting.list_audit_logs())
     # Audit unduhan laporan Sprint 11 (FR-09), 100 terakhir.
     |> assign(:export_logs, Hris.Reports.list_export_logs(100))
+    # Audit email notifikasi Sprint 12 (FR-10): hitungan tertunda/
+    # gagal 30 hari + 20 pengiriman terakhir.
+    |> assign(:email_audit, Hris.Notifications.email_delivery_audit(20))
     |> assign(:permissions, Authorization.permissions())
   end
 
@@ -948,6 +951,95 @@ defmodule HrisWeb.SettingLive.Index do
         class="mt-2 text-xs leading-5 text-base-content/60"
       >
         Belum ada unduhan laporan tercatat.
+      </p>
+
+      <h2 class="mt-8 text-lg font-semibold leading-7">Email notifikasi</h2>
+      <p class="mt-1 text-xs leading-5 text-base-content/60">
+        Pengiriman email notifikasi (FR-10): 30 hari terakhir
+        <span id="email-audit-counts">
+          {@email_audit.tertunda_prasyarat_30d} tertunda karena mailer belum aktif, {@email_audit.gagal_30d} gagal.
+        </span>
+        Email tidak pernah diklaim terkirim selama mailer belum terkonfigurasi.
+      </p>
+
+      <%!-- HP: kartu ringkas per pengiriman email --%>
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={delivery <- @email_audit.recent}
+          id={"email-delivery-mobile-#{delivery.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <p class="flex flex-wrap items-center gap-2">
+            <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+              {Hris.Notifications.Delivery.status_label(delivery.status)}
+            </span>
+            <span class="text-xs leading-5 text-base-content/60">
+              {Hris.Attendance.format_jakarta_datetime(delivery.inserted_at)} WIB
+            </span>
+          </p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Penerima</dt>
+              <dd class="break-all">{delivery.recipient_user && delivery.recipient_user.email}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Subjek</dt>
+              <dd class="break-words">
+                {delivery.notification && "[HRIS] " <> delivery.notification.title}
+              </dd>
+            </div>
+            <div :if={delivery.last_error} class="flex gap-2">
+              <dt class="text-base-content/60">Galat</dt>
+              <dd class="break-words text-xs">{delivery.last_error}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+
+      <div class="hidden overflow-x-auto md:block">
+        <table class="table" id="email-deliveries-table">
+          <thead>
+            <tr>
+              <th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Waktu (WIB)
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Penerima
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Subjek
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Status
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Galat
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              :for={delivery <- @email_audit.recent}
+              class="align-top"
+              id={"email-delivery-#{delivery.id}"}
+            >
+              <td class="whitespace-nowrap">
+                {Hris.Attendance.format_jakarta_datetime(delivery.inserted_at)}
+              </td>
+              <td class="break-all">
+                {delivery.recipient_user && delivery.recipient_user.email}
+              </td>
+              <td class="max-w-xs break-words">
+                {delivery.notification && "[HRIS] " <> delivery.notification.title}
+              </td>
+              <td>{Hris.Notifications.Delivery.status_label(delivery.status)}</td>
+              <td class="max-w-xs break-words text-xs">{delivery.last_error || "-"}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p
+        :if={@email_audit.recent == []}
+        id="email-deliveries-empty"
+        class="mt-2 text-xs leading-5 text-base-content/60"
+      >
+        Belum ada pengiriman email notifikasi tercatat.
       </p>
     </section>
     """

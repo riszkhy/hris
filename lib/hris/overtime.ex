@@ -36,6 +36,8 @@ defmodule Hris.Overtime do
   alias Hris.Attendance
   alias Hris.Attendance.Attendance, as: AttendanceRecord
   alias Hris.Employees.Employee
+  alias Hris.Notifications
+  alias Hris.Notifications.Events
   alias Hris.Overtime.Request
   alias Hris.Repo
 
@@ -234,10 +236,18 @@ defmodule Hris.Overtime do
         {:error, :overlap}
 
       true ->
-        case Repo.insert(changeset) do
-          {:ok, request} -> {:ok, preload_request(request)}
-          {:error, changeset} -> {:error, changeset}
-        end
+        # Sprint 12 FR-10 (L1/L2): pengajuan + notifikasi antrean
+        # satu transaksi; broadcast sesudah commit.
+        Notifications.transact(fn ->
+          case Repo.insert(changeset) do
+            {:ok, request} ->
+              _ = Events.overtime_created(request)
+              {:ok, preload_request(request)}
+
+            {:error, changeset} ->
+              {:error, changeset}
+          end
+        end)
     end
   end
 
@@ -353,14 +363,19 @@ defmodule Hris.Overtime do
   def approve_supervisor(%Request{} = request, %Employee{} = supervisor_employee, user) do
     with :ok <- ensure_stage(request, "menunggu_atasan"),
          :ok <- ensure_supervisor_actor(request, supervisor_employee, user) do
-      request
-      |> Request.changeset(%{
-        status: "menunggu_hr",
-        supervisor_decided_by_id: user.id,
-        supervisor_decided_at: Attendance.utc_now()
-      })
-      |> Repo.update()
-      |> preload_result()
+      Notifications.transact(fn ->
+        with {:ok, updated} <-
+               request
+               |> Request.changeset(%{
+                 status: "menunggu_hr",
+                 supervisor_decided_by_id: user.id,
+                 supervisor_decided_at: Attendance.utc_now()
+               })
+               |> Repo.update() do
+          _ = Events.overtime_supervisor_approved(updated, user.id)
+          {:ok, preload_request(updated)}
+        end
+      end)
     end
   end
 
@@ -369,15 +384,20 @@ defmodule Hris.Overtime do
     with :ok <- ensure_stage(request, "menunggu_atasan"),
          :ok <- ensure_supervisor_actor(request, supervisor_employee, user),
          :ok <- ensure_reason(reason) do
-      request
-      |> Request.changeset(%{
-        status: "ditolak",
-        supervisor_decided_by_id: user.id,
-        supervisor_decided_at: Attendance.utc_now(),
-        rejection_reason: String.trim(reason)
-      })
-      |> Repo.update()
-      |> preload_result()
+      Notifications.transact(fn ->
+        with {:ok, updated} <-
+               request
+               |> Request.changeset(%{
+                 status: "ditolak",
+                 supervisor_decided_by_id: user.id,
+                 supervisor_decided_at: Attendance.utc_now(),
+                 rejection_reason: String.trim(reason)
+               })
+               |> Repo.update() do
+          _ = Events.overtime_supervisor_rejected(updated, user.id)
+          {:ok, preload_request(updated)}
+        end
+      end)
     end
   end
 
@@ -404,14 +424,19 @@ defmodule Hris.Overtime do
     with :ok <- ensure_stage(request, "menunggu_hr"),
          :ok <- ensure_hr_actor(request, hr_user),
          :ok <- ensure_within_cap(request) do
-      request
-      |> Request.changeset(%{
-        status: "disetujui",
-        hr_decided_by_id: hr_user.id,
-        hr_decided_at: Attendance.utc_now()
-      })
-      |> Repo.update()
-      |> preload_result()
+      Notifications.transact(fn ->
+        with {:ok, updated} <-
+               request
+               |> Request.changeset(%{
+                 status: "disetujui",
+                 hr_decided_by_id: hr_user.id,
+                 hr_decided_at: Attendance.utc_now()
+               })
+               |> Repo.update() do
+          _ = Events.overtime_hr_approved(updated, hr_user.id)
+          {:ok, preload_request(updated)}
+        end
+      end)
     end
   end
 
@@ -420,15 +445,20 @@ defmodule Hris.Overtime do
     with :ok <- ensure_stage(request, "menunggu_hr"),
          :ok <- ensure_hr_actor(request, hr_user),
          :ok <- ensure_reason(reason) do
-      request
-      |> Request.changeset(%{
-        status: "ditolak",
-        hr_decided_by_id: hr_user.id,
-        hr_decided_at: Attendance.utc_now(),
-        rejection_reason: String.trim(reason)
-      })
-      |> Repo.update()
-      |> preload_result()
+      Notifications.transact(fn ->
+        with {:ok, updated} <-
+               request
+               |> Request.changeset(%{
+                 status: "ditolak",
+                 hr_decided_by_id: hr_user.id,
+                 hr_decided_at: Attendance.utc_now(),
+                 rejection_reason: String.trim(reason)
+               })
+               |> Repo.update() do
+          _ = Events.overtime_hr_rejected(updated, hr_user.id)
+          {:ok, preload_request(updated)}
+        end
+      end)
     end
   end
 
@@ -469,9 +499,6 @@ defmodule Hris.Overtime do
   end
 
   defp ensure_reason(_reason), do: {:error, :rejection_reason_required}
-
-  defp preload_result({:ok, request}), do: {:ok, preload_request(request)}
-  defp preload_result(other), do: other
 
   @doc "Status yang masih menunggu keputusan (untuk label/antrean)."
   def pending_statuses, do: @pending_statuses

@@ -35,6 +35,8 @@ defmodule Hris.Attendance do
   alias Hris.Repo
   alias Hris.Attendance.{Attendance, Correction, Gps, Storage}
   alias Hris.Employees.Employee
+  alias Hris.Notifications
+  alias Hris.Notifications.Events
   alias Hris.Scheduling
   alias Hris.Scheduling.Shift
 
@@ -492,15 +494,27 @@ defmodule Hris.Attendance do
         _ -> nil
       end
 
-    %Correction{}
-    |> Correction.changeset(
-      attrs
-      |> Map.put(:employee_id, employee.id)
-      |> Map.put(:attendance_id, attendance && attendance.id)
-      |> Map.put(:status, "diajukan")
-    )
-    |> Repo.insert()
-    |> preload_correction_result()
+    changeset =
+      Correction.changeset(
+        %Correction{},
+        attrs
+        |> Map.put(:employee_id, employee.id)
+        |> Map.put(:attendance_id, attendance && attendance.id)
+        |> Map.put(:status, "diajukan")
+      )
+
+    # Sprint 12 FR-10 (K1): koreksi + notifikasi pemegang
+    # attendance.correct satu transaksi.
+    Notifications.transact(fn ->
+      case Repo.insert(changeset) do
+        {:ok, correction} ->
+          _ = Events.correction_submitted(correction)
+          {:ok, Repo.preload(correction, employee: [:department])}
+
+        {:error, changeset} ->
+          {:error, changeset}
+      end
+    end)
   end
 
   def change_correction(%Correction{} = correction, attrs \\ %{}) do
@@ -547,7 +561,8 @@ defmodule Hris.Attendance do
   def approve_correction(%Correction{}, _hr_user), do: {:error, :already_reviewed}
 
   defp do_approve_correction(correction, hr_user) do
-    Repo.transaction(fn ->
+    # Sprint 12 FR-10 (K2): keputusan + notifikasi pemohon satu transaksi.
+    Notifications.transact(fn ->
       employee = Repo.get!(Employee, correction.employee_id)
       existing = get_attendance_for(employee.id, correction.attendance_date)
       now = utc_now()
@@ -601,10 +616,11 @@ defmodule Hris.Attendance do
             })
             |> Repo.update()
 
-          Repo.preload(correction, employee: [:department])
+          _ = Events.correction_approved(correction, hr_user.id)
+          {:ok, Repo.preload(correction, employee: [:department])}
 
         {:error, changeset} ->
-          Repo.rollback(changeset)
+          {:error, changeset}
       end
     end)
   end
@@ -627,15 +643,20 @@ defmodule Hris.Attendance do
         {:error, :unauthorized}
 
       is_binary(note) and String.trim(note) != "" ->
-        correction
-        |> Correction.changeset(%{
-          status: "ditolak",
-          reviewed_by_id: hr_user.id,
-          reviewed_at: utc_now(),
-          review_note: String.trim(note)
-        })
-        |> Repo.update()
-        |> preload_correction_result()
+        Notifications.transact(fn ->
+          with {:ok, updated} <-
+                 correction
+                 |> Correction.changeset(%{
+                   status: "ditolak",
+                   reviewed_by_id: hr_user.id,
+                   reviewed_at: utc_now(),
+                   review_note: String.trim(note)
+                 })
+                 |> Repo.update() do
+            _ = Events.correction_rejected(updated, hr_user.id)
+            {:ok, Repo.preload(updated, employee: [:department])}
+          end
+        end)
 
       true ->
         {:error, :review_note_required}
@@ -643,9 +664,4 @@ defmodule Hris.Attendance do
   end
 
   def reject_correction(%Correction{}, _hr_user, _note), do: {:error, :already_reviewed}
-
-  defp preload_correction_result({:ok, correction}),
-    do: {:ok, Repo.preload(correction, employee: [:department])}
-
-  defp preload_correction_result(other), do: other
 end

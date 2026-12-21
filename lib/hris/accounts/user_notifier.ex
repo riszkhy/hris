@@ -9,7 +9,7 @@ defmodule Hris.Accounts.UserNotifier do
     email =
       new()
       |> to(recipient)
-      |> from({"Hris", "contact@example.com"})
+      |> from(Mailer.from_address())
       |> subject(subject)
       |> text_body(body)
 

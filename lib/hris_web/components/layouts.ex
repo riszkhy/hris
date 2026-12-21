@@ -78,6 +78,7 @@ defmodule HrisWeb.Layouts do
       |> assign(:user, user)
       |> assign(:role_menus, role_menus(user))
       |> assign(:pending_count, pending_count(user))
+      |> assign(:notification_unread_count, notification_unread_count(user))
 
     ~H"""
     <%!-- Panel menyatu desktop: sidebar + konten satu panel membulat --%>
@@ -106,10 +107,17 @@ defmodule HrisWeb.Layouts do
             <span class="sidebar-label text-lg font-bold tracking-wide">HRIS</span>
             <span class="sidebar-label badge badge-warning badge-sm font-semibold">v0.3</span>
           </a>
+          <.live_component
+            module={HrisWeb.NotificationBellComponent}
+            id="sidebar-notifications"
+            user_id={@user.id}
+            unread_count={@notification_unread_count}
+            class="sidebar-bell relative ms-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-white/10"
+          />
           <button
             type="button"
             id="sidebar-toggle"
-            class="ms-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-white/10"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-white/10"
             aria-label="Ciutkan sidebar"
             aria-expanded="true"
             aria-controls="app-sidebar"
@@ -193,6 +201,14 @@ defmodule HrisWeb.Layouts do
             <span class="text-base font-bold tracking-wide">HRIS</span>
           </a>
           <div class="ms-auto flex items-center gap-2">
+            <.live_component
+              :if={@user}
+              module={HrisWeb.NotificationBellComponent}
+              id="mobile-notifications"
+              user_id={@user.id}
+              unread_count={@notification_unread_count}
+              class="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-white/10"
+            />
             <.theme_toggle />
             <.link
               :if={@user}
@@ -324,6 +340,12 @@ defmodule HrisWeb.Layouts do
     else
       menus
     end
+  end
+
+  defp notification_unread_count(nil), do: 0
+
+  defp notification_unread_count(user) do
+    Hris.Notifications.unread_count(user.id)
   end
 
   defp pending_count(user) do

@@ -24,10 +24,13 @@ defmodule Hris.Payroll do
   dibangun): dikoreksi HR pada jendela koreksi 21–25.
   """
   import Ecto.Query, warn: false
+  require Logger
 
   alias Hris.Attendance
   alias Hris.Attendance.Attendance, as: AttendanceRecord
   alias Hris.Employees.Employee
+  alias Hris.Notifications
+  alias Hris.Notifications.Events
   alias Hris.Overtime.Request, as: OvertimeRequest
   alias Hris.Payroll.{Correction, Payslip, Run, SalaryConfig}
   alias Hris.Repo
@@ -295,13 +298,28 @@ defmodule Hris.Payroll do
         {:error, :incomplete_payslips}
 
       true ->
-        run
-        |> Run.changeset(%{
-          status: "published",
-          published_at: DateTime.utc_now(:second),
-          published_by_id: user && user.id
-        })
-        |> Repo.update()
+        # Sprint 12 FR-10 (P1): publish + notifikasi per pemilik
+        # slip (tanpa nominal) satu transaksi; karyawan tanpa akun
+        # aktif dilewati terhitung di log.
+        Notifications.transact(fn ->
+          with {:ok, published} <-
+                 run
+                 |> Run.changeset(%{
+                   status: "published",
+                   published_at: DateTime.utc_now(:second),
+                   published_by_id: user && user.id
+                 })
+                 |> Repo.update() do
+            notified = Events.payslips_published(published, payslips)
+
+            Logger.info(
+              "Slip terbit run #{published.id}: notifikasi dibuat #{notified.created}, " <>
+                "dilewati tanpa akun aktif #{notified.skipped_without_account}"
+            )
+
+            {:ok, published}
+          end
+        end)
     end
   end
 

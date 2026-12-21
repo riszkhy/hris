@@ -72,7 +72,10 @@ defmodule HrisWeb.Router do
     pipe_through [:browser, :require_authenticated_user]
 
     live_session :require_authenticated_user,
-      on_mount: [{HrisWeb.UserAuth, :require_authenticated}] do
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
       # Shift Saya (FR-02): login wajib, karyawan hanya melihat jadwalnya
       # sendiri; semua peran boleh membuka halaman ini.
       live "/shift-saya", ShiftSayaLive, :index
@@ -92,6 +95,8 @@ defmodule HrisWeb.Router do
       # Antrean cuti tahap 1 (FR-06): login wajib; hanya bawahan
       # langsung user login, ditegakkan relasi atasan di context.
       live "/atasan/cuti", Atasan.LeaveLive.Index, :index
+      # Notifikasi (FR-10 Sprint 12): login wajib, hanya milik sendiri.
+      live "/notifikasi", NotificationLive.Index, :index
       live "/users/ganti-password", UserLive.ChangePassword, :edit
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
@@ -117,7 +122,8 @@ defmodule HrisWeb.Router do
     live_session :require_dashboard,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "dashboard.view"}}
+        {HrisWeb.UserAuth, {:require_permission, "dashboard.view"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/", DashboardLive.Index, :index
     end
@@ -125,7 +131,8 @@ defmodule HrisWeb.Router do
     live_session :require_employees_create,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "employees.create"}}
+        {HrisWeb.UserAuth, {:require_permission, "employees.create"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/karyawan/baru", EmployeeLive.Form, :new
     end
@@ -133,7 +140,8 @@ defmodule HrisWeb.Router do
     live_session :require_employees_update,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "employees.update"}}
+        {HrisWeb.UserAuth, {:require_permission, "employees.update"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/karyawan/:id/edit", EmployeeLive.Form, :edit
     end
@@ -141,7 +149,8 @@ defmodule HrisWeb.Router do
     live_session :require_employees_view,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "employees.view"}}
+        {HrisWeb.UserAuth, {:require_permission, "employees.view"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/karyawan", EmployeeLive.Index, :index
       live "/karyawan/:id", EmployeeLive.Show, :show
@@ -150,7 +159,8 @@ defmodule HrisWeb.Router do
     live_session :require_departments,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "departments.manage"}}
+        {HrisWeb.UserAuth, {:require_permission, "departments.manage"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/departemen", DepartmentLive.Index, :index
       live "/jabatan", PositionLive.Index, :index
@@ -159,7 +169,8 @@ defmodule HrisWeb.Router do
     live_session :require_shifts,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "shifts.manage"}}
+        {HrisWeb.UserAuth, {:require_permission, "shifts.manage"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/shift", ShiftLive.Index, :index
     end
@@ -167,7 +178,8 @@ defmodule HrisWeb.Router do
     live_session :require_schedules,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "schedules.manage"}}
+        {HrisWeb.UserAuth, {:require_permission, "schedules.manage"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/jadwal", ScheduleLive.Index, :index
     end
@@ -175,7 +187,8 @@ defmodule HrisWeb.Router do
     live_session :require_attendance_view,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "attendance.view"}}
+        {HrisWeb.UserAuth, {:require_permission, "attendance.view"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/absensi", AttendanceLive.Index, :index
     end
@@ -183,7 +196,8 @@ defmodule HrisWeb.Router do
     live_session :require_overtime_view,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "overtime.view"}}
+        {HrisWeb.UserAuth, {:require_permission, "overtime.view"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/lembur", OvertimeLive.Index, :index
     end
@@ -191,7 +205,8 @@ defmodule HrisWeb.Router do
     live_session :require_daily21,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "daily21.view"}}
+        {HrisWeb.UserAuth, {:require_permission, "daily21.view"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/harian-21", DailyMonitoringLive.Index, :index
     end
@@ -199,7 +214,8 @@ defmodule HrisWeb.Router do
     live_session :require_leave_view,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "leave.view"}}
+        {HrisWeb.UserAuth, {:require_permission, "leave.view"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/cuti", LeaveLive.Index, :index
     end
@@ -207,7 +223,8 @@ defmodule HrisWeb.Router do
     live_session :require_salary_config,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "salary_config.manage"}}
+        {HrisWeb.UserAuth, {:require_permission, "salary_config.manage"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/penggajian/konfigurasi-gaji", PayrollLive.SalaryConfig, :index
     end
@@ -215,7 +232,8 @@ defmodule HrisWeb.Router do
     live_session :require_payroll_view,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "payroll.view"}}
+        {HrisWeb.UserAuth, {:require_permission, "payroll.view"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/penggajian", PayrollLive.Index, :index
       live "/penggajian/:id", PayrollLive.Show, :show
@@ -224,14 +242,18 @@ defmodule HrisWeb.Router do
     live_session :require_employees_import,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "employees.import"}}
+        {HrisWeb.UserAuth, {:require_permission, "employees.import"}},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/impor-karyawan", EmployeeImportLive.Index, :index
     end
 
     # Rute lama /hr/peran -> Setting Pengguna (Sprint 10).
     live_session :peran_redirect,
-      on_mount: [{HrisWeb.UserAuth, :require_authenticated}] do
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
       live "/peran", RoleLive.Index, :index
     end
   end
@@ -253,7 +275,8 @@ defmodule HrisWeb.Router do
     live_session :require_system_admin,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, :require_system_admin}
+        {HrisWeb.UserAuth, :require_system_admin},
+        {HrisWeb.NotificationHooks, :default}
       ] do
       live "/setting", SettingLive.Index, :pengguna
       live "/setting/pengguna", SettingLive.Index, :pengguna

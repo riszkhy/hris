@@ -93,15 +93,20 @@ config :tzdata, :autoupdate, :disabled
 # Cuti (FR-06): rollover saldo 1 Jan dan kedaluwarsa bawaan 1 Jul.
 # Payroll (FR-07): pengingat cut-off tiap tanggal 21 pukul 08.00
 # (awal jendela koreksi 21–25). Semua zona waktu Asia/Jakarta.
+# Notifikasi (FR-10 Sprint 12): antrean `notifications` terpisah
+# supaya email tidak mengantre di belakang job lain; pengingat
+# terjadwal harian 08.00 (kontrak/probation/carryover/Harian 21/
+# antrean approval/email tertunda/retensi).
 config :hris, Oban,
   repo: Hris.Repo,
-  queues: [default: 10],
+  queues: [default: 10, notifications: 5],
   plugins: [
     {Oban.Plugins.Cron,
      crontab: [
        {"0 1 1 1 *", Hris.Leave.Workers.Carryover, args: %{"action" => "rollover"}},
        {"0 1 1 7 *", Hris.Leave.Workers.Carryover, args: %{"action" => "expire"}},
-       {"0 8 21 * *", Hris.Payroll.Workers.CutoffReminder}
+       {"0 8 21 * *", Hris.Payroll.Workers.CutoffReminder},
+       {"0 8 * * *", Hris.Notifications.Workers.Reminders}
      ],
      timezone: "Asia/Jakarta"}
   ]
