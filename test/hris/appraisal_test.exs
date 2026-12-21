@@ -90,8 +90,8 @@ defmodule Hris.AppraisalTest do
   end
 
   describe "permission baru (Sprint 15)" do
-    test "29 permission, HR + System Admin bawaan dapat appraisal + export appraisal, lain tidak" do
-      assert length(Authorization.permission_keys()) == 29
+    test "31 permission, HR + System Admin bawaan dapat appraisal + export appraisal, lain tidak" do
+      assert length(Authorization.permission_keys()) == 31
 
       for permission <- ["appraisal.view", "appraisal.manage", "reports.export_appraisal"] do
         assert permission in Authorization.permission_keys()

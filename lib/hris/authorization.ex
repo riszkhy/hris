@@ -45,7 +45,11 @@ defmodule Hris.Authorization do
     {"recruitment.view", "Lihat lowongan & pelamar", "Rekrutmen"},
     {"recruitment.manage", "Kelola lowongan, pipeline, offer, konversi", "Rekrutmen"},
     {"appraisal.view", "Lihat siklus, peserta, dan hasil appraisal", "Appraisal"},
-    {"appraisal.manage", "Kelola template/siklus, kalibrasi, terbitkan appraisal", "Appraisal"}
+    {"appraisal.manage", "Kelola template/siklus, kalibrasi, terbitkan appraisal", "Appraisal"},
+    {"training.view", "Lihat katalog, jadwal, peserta, riwayat, kepatuhan, biaya pelatihan",
+     "Pelatihan"},
+    {"training.manage", "Kelola katalog/sesi/peserta/kehadiran/penyelesaian/sertifikat pelatihan",
+     "Pelatihan"}
   ]
 
   @permission_keys Enum.map(@permissions, &elem(&1, 0))

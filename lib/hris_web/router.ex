@@ -123,6 +123,12 @@ defmodule HrisWeb.Router do
       # Appraisal Saya (FR-13 Sprint 15): login wajib, hanya peserta
       # milik akun login, ditegakkan access/2 konteks.
       live "/appraisal-saya", AppraisalSayaLive, :index
+      # Pelatihan Saya (FR-14 Sprint 16): login wajib, hanya peserta
+      # milik akun login, ditegakkan query konteks.
+      live "/pelatihan-saya", PelatihanSayaLive, :index
+      # Pelatihan Bawahan (FR-14 Sprint 16): login wajib; hanya
+      # peserta bawahan langsung, murni baca, tanpa biaya.
+      live "/atasan/pelatihan", Atasan.TrainingLive.Index, :index
       # Appraisal Bawahan (FR-13 Sprint 15): login wajib; hanya
       # peserta yang dinilai user login + hasil terbit bawahan
       # langsung, ditegakkan access/2 konteks.
@@ -318,6 +324,26 @@ defmodule HrisWeb.Router do
       live "/appraisal/template", AppraisalLive.Templates, :index
       live "/appraisal/:id", AppraisalLive.Show, :show
       live "/appraisal/:id/peserta/:participant_id", AppraisalLive.ParticipantShow, :show
+    end
+
+    # Pelatihan HR (FR-14 Sprint 16): training.view atau
+    # training.manage (manage mengimplikasikan baca); mutasi
+    # diperiksa manage di context. Biaya hanya di layar ini +
+    # laporan reports.export + training.view.
+    live_session :require_training_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, ["training.view", "training.manage"]}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/pelatihan", TrainingLive.Index, :index
+      live "/pelatihan/kepatuhan", TrainingLive.Compliance, :index
+      live "/pelatihan/katalog/baru", TrainingLive.CatalogForm, :new
+      live "/pelatihan/katalog/:id", TrainingLive.CatalogShow, :show
+      live "/pelatihan/katalog/:id/edit", TrainingLive.CatalogForm, :edit
+      live "/pelatihan/sesi/baru", TrainingLive.SessionForm, :new
+      live "/pelatihan/sesi/:id", TrainingLive.SessionShow, :show
+      live "/pelatihan/sesi/:id/edit", TrainingLive.SessionForm, :edit
     end
 
     live_session :require_employees_import,

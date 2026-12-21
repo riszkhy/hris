@@ -385,7 +385,26 @@ defmodule Hris.Documents do
   audit satu transaksi; metadata gagal → berkas yatim dihapus.
   """
   def upload(actor, %Employee{} = employee, attrs, file) do
-    with :ok <- ensure_manage(actor),
+    do_upload(actor, employee, attrs, file, true, nil)
+  end
+
+  @doc """
+  Upload atas nama proses pelatihan (FR-14 Sprint 16 §6.3):
+  validasi berkas, storage IS3 private, pagar produksi, dan audit
+  upload persis jalur dokumen biasa; permission yang dicek adalah
+  `training.manage` di konteks `Hris.Training` (bukan
+  `documents.manage`), audit tetap mencatat aktor HR yang sama.
+  `after_insert` opsional dijalankan di dalam transaksi metadata
+  yang sama (tautan peserta + notifikasi pelatihan): kembalikan
+  `{:ok, _}` atau `{:error, alasan}` untuk me-rollback metadata
+  (berkas yatim dibersihkan `store_and_insert/3`).
+  """
+  def upload_from_training(actor, %Employee{} = employee, attrs, file, after_insert \\ nil) do
+    do_upload(actor, employee, attrs, file, false, after_insert)
+  end
+
+  defp do_upload(actor, %Employee{} = employee, attrs, file, check_manage, after_insert) do
+    with :ok <- if(check_manage, do: ensure_manage(actor), else: :ok),
          :ok <- ensure_storage_ready(),
          {:ok, validated} <- validate_file(file),
          {:ok, changeset} <-
@@ -406,7 +425,7 @@ defmodule Hris.Documents do
           case Repo.insert(document) do
             {:ok, inserted} ->
               audit!(actor, preload_document(inserted), "upload")
-              preload_document(inserted)
+              run_after_insert(after_insert, preload_document(inserted))
 
             {:error, changeset} ->
               Repo.rollback(changeset)
@@ -425,9 +444,37 @@ defmodule Hris.Documents do
   saat seri sedang tidak punya versi berlaku.
   """
   def replace_version(actor, %EmployeeDocument{} = document, attrs, file) do
+    do_replace_version(actor, document, attrs, file, true, nil)
+  end
+
+  @doc """
+  Ganti versi atas nama proses pelatihan (FR-14 Sprint 16 §6.3):
+  unggah ulang sertifikat peserta memakai seri dokumen yang sama.
+  Permission dicek `training.manage` di konteks pelatihan; sisanya
+  persis `replace_version/4` termasuk `after_insert` opsional di
+  dalam transaksi metadata (lihat `upload_from_training/5`).
+  """
+  def replace_version_from_training(
+        actor,
+        %EmployeeDocument{} = document,
+        attrs,
+        file,
+        after_insert \\ nil
+      ) do
+    do_replace_version(actor, document, attrs, file, false, after_insert)
+  end
+
+  defp do_replace_version(
+         actor,
+         %EmployeeDocument{} = document,
+         attrs,
+         file,
+         check_manage,
+         after_insert
+       ) do
     employee = document_employee(document)
 
-    with :ok <- ensure_manage(actor),
+    with :ok <- if(check_manage, do: ensure_manage(actor), else: :ok),
          :ok <- ensure_not_deleted(document),
          :ok <- ensure_storage_ready(),
          {:ok, validated} <- validate_file(file),
@@ -462,7 +509,7 @@ defmodule Hris.Documents do
           case Repo.insert(new_document) do
             {:ok, inserted} ->
               audit!(actor, preload_document(inserted), "ganti")
-              preload_document(inserted)
+              run_after_insert(after_insert, preload_document(inserted))
 
             {:error, changeset} ->
               Repo.rollback(changeset)
@@ -593,17 +640,35 @@ defmodule Hris.Documents do
     if changeset.valid?, do: {:ok, changeset}, else: {:error, changeset}
   end
 
+  # Callback proses pelatihan di dalam transaksi metadata dokumen:
+  # {:error, _} me-rollback metadata + audit, berkas yatim
+  # dibersihkan store_and_insert/3.
+  defp run_after_insert(nil, document), do: document
+
+  defp run_after_insert(after_insert, document) when is_function(after_insert, 1) do
+    case after_insert.(document) do
+      {:ok, _result} -> document
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
   defp store_and_insert(storage_key, validated, insert_fun) do
     case Storage.put(storage_key, validated.binary, validated.content_type) do
       :ok ->
-        case insert_fun.() do
-          {:ok, document} ->
-            {:ok, document}
+        try do
+          case insert_fun.() do
+            {:ok, document} ->
+              {:ok, document}
 
-          {:error, reason} ->
-            # Metadata gagal: berkas yatim dibersihkan (pola surat dokter).
+            {:error, reason} ->
+              # Metadata gagal: berkas yatim dibersihkan (pola surat dokter).
+              Storage.delete(storage_key)
+              {:error, reason}
+          end
+        rescue
+          error ->
             Storage.delete(storage_key)
-            {:error, reason}
+            reraise error, __STACKTRACE__
         end
 
       {:error, reason} ->

@@ -29,9 +29,14 @@ defmodule Hris.Notifications.Notification do
     appraisal_rater_replaced appraisal_published appraisal_reopened
     appraisal_deadline_reminder appraisal_late_filling
     appraisal_not_rated appraisal_cycle_closed
+    training_registered training_waitlisted training_promoted
+    training_registration_cancelled training_session_changed
+    training_session_cancelled training_session_reminder
+    training_completion_recorded training_certificate_archived
+    training_compliance_summary
   )
 
-  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal)
+  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan)
 
   schema "notifications" do
     field :event_type, :string
@@ -59,6 +64,7 @@ defmodule Hris.Notifications.Notification do
   def category_label("sistem"), do: "Sistem"
   def category_label("rekrutmen"), do: "Rekrutmen"
   def category_label("appraisal"), do: "Appraisal"
+  def category_label("pelatihan"), do: "Pelatihan"
   def category_label(other), do: other
 
   def changeset(notification, attrs) do

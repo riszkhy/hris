@@ -24,6 +24,10 @@ defmodule Hris.Notifications.Workers.Reminders do
   - Appraisal (FR-13 Sprint 15): pengingat batas tahap H-7/H-1/
     lewat ke pihak yang belum mengisi (lewat juga appraisal.view),
     dedupe per peserta + tahap + jarak, tanpa nilai di email.
+  - Pelatihan (FR-14 Sprint 16): pengingat sesi H-3/H-1 ke peserta
+    terdaftar (bukan daftar tunggu/batal) + ringkasan kepatuhan
+    pelatihan wajib maks 1x/minggu/katalog ke training.view dan
+    atasan, tanpa nama karyawan di email.
   - Email `tertunda_prasyarat` umur < 7 hari dijadwalkan ulang
     bila mailer kini terkonfigurasi.
   - Retensi tanggal 1: notifikasi sudah dibaca > 12 bulan dihapus;
@@ -86,6 +90,10 @@ defmodule Hris.Notifications.Workers.Reminders do
       "offers_expired" => Hris.Recruitment.expire_offers(today),
       "appraisal_deadlines" =>
         today |> Hris.Appraisal.send_deadline_reminders() |> stringify_counts(),
+      "training_reminders" =>
+        today |> Hris.Training.send_session_reminders() |> stringify_counts(),
+      "training_compliance" =>
+        today |> Hris.Training.send_compliance_summaries() |> stringify_counts(),
       "retention_deleted" => retention(today, now)
     }
 

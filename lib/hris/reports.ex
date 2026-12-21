@@ -16,7 +16,18 @@ defmodule Hris.Reports do
 
   import Ecto.Query, warn: false
 
-  alias Hris.{Appraisal, Attendance, Employees, Leave, Overtime, Payroll, Recruitment, Repo}
+  alias Hris.{
+    Appraisal,
+    Attendance,
+    Employees,
+    Leave,
+    Overtime,
+    Payroll,
+    Recruitment,
+    Repo,
+    Training
+  }
+
   alias Hris.Attendance.Attendance, as: AttendanceRecord
   alias Hris.Employees.Employee
   alias Hris.Leave.Request, as: LeaveRequest
@@ -27,7 +38,7 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen appraisal)
+  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen appraisal pelatihan)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
@@ -35,7 +46,12 @@ defmodule Hris.Reports do
     "lembur" => %{"pengajuan" => "lembur", "ringkasan" => "lembur_ringkasan"},
     "cuti" => %{"pengajuan" => "cuti", "saldo" => "cuti_saldo"},
     "payroll" => %{"slip" => "payroll", "belum_ada_slip" => "payroll_belum_ada_slip"},
-    "appraisal" => %{"hasil" => "appraisal", "distribusi" => "appraisal_distribusi"}
+    "appraisal" => %{"hasil" => "appraisal", "distribusi" => "appraisal_distribusi"},
+    "pelatihan" => %{
+      "sesi" => "pelatihan_sesi",
+      "peserta" => "pelatihan_peserta",
+      "kepatuhan" => "pelatihan_kepatuhan"
+    }
   }
 
   @titles %{
@@ -46,7 +62,8 @@ defmodule Hris.Reports do
     "karyawan" => "Laporan Data Karyawan",
     "harian21" => "Laporan Pemantauan Harian 21 Hari",
     "rekrutmen" => "Laporan Rekrutmen",
-    "appraisal" => "Laporan Appraisal"
+    "appraisal" => "Laporan Appraisal",
+    "pelatihan" => "Laporan Pelatihan"
   }
 
   @orientations %{
@@ -57,7 +74,8 @@ defmodule Hris.Reports do
     "karyawan" => :portrait,
     "harian21" => :portrait,
     "rekrutmen" => :landscape,
-    "appraisal" => :landscape
+    "appraisal" => :landscape,
+    "pelatihan" => :landscape
   }
 
   @source_paths %{
@@ -68,7 +86,8 @@ defmodule Hris.Reports do
     "karyawan" => "/hr/karyawan",
     "harian21" => "/hr/harian-21",
     "rekrutmen" => "/hr/rekrutmen",
-    "appraisal" => "/hr/appraisal"
+    "appraisal" => "/hr/appraisal",
+    "pelatihan" => "/hr/pelatihan"
   }
 
   def report_keys, do: @report_keys
@@ -91,6 +110,10 @@ defmodule Hris.Reports do
   orang luar, tanpa kontak/nominal/catatan di dataset).
   """
   def permissions_for("rekrutmen"), do: ["reports.export", "recruitment.view"]
+
+  # Pelatihan (Sprint 16 §11.2): reports.export DAN training.view —
+  # memuat nilai peserta + biaya sesi, khusus pemegang izin modul.
+  def permissions_for("pelatihan"), do: ["reports.export", "training.view"]
   def permissions_for(report), do: [permission_for(report)]
 
   @doc """
@@ -168,7 +191,7 @@ defmodule Hris.Reports do
 
           :error ->
             {:error,
-             "Laporan ini punya dua dataset CSV (#{choices |> Map.keys() |> Enum.join(", ")}); pilih salah satu."}
+             "Laporan ini punya beberapa dataset CSV (#{choices |> Map.keys() |> Enum.sort() |> Enum.join(", ")}); pilih salah satu."}
         end
     end
   end
@@ -179,6 +202,20 @@ defmodule Hris.Reports do
 
   defp select_datasets("appraisal", "xlsx", _dataset_param, datasets) do
     {:ok, Enum.filter(datasets, &(&1.key in ["appraisal", "appraisal_distribusi"]))}
+  end
+
+  # PDF pelatihan hanya ringkasan sesi + kepatuhan per katalog;
+  # rincian peserta hanya CSV/XLSX (Sprint 16 §11.2).
+  defp select_datasets("pelatihan", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key in ["pelatihan_sesi", "pelatihan_kepatuhan_ringkasan"]))}
+  end
+
+  defp select_datasets("pelatihan", "xlsx", _dataset_param, datasets) do
+    {:ok,
+     Enum.filter(
+       datasets,
+       &(&1.key in ["pelatihan_sesi", "pelatihan_peserta", "pelatihan_kepatuhan"])
+     )}
   end
 
   defp select_datasets(_report, _format, _dataset_param, datasets), do: {:ok, datasets}
@@ -246,6 +283,7 @@ defmodule Hris.Reports do
   defp build_datasets("harian21", params), do: build_harian21(params)
   defp build_datasets("rekrutmen", params), do: build_rekrutmen(params)
   defp build_datasets("appraisal", params), do: build_appraisal(params)
+  defp build_datasets("pelatihan", params), do: build_pelatihan(params)
 
   defp build_absensi(params) do
     today = Attendance.jakarta_today()
@@ -1147,6 +1185,266 @@ defmodule Hris.Reports do
       {:ok, cycle}
     else
       _ -> {:error, "Siklus appraisal tidak ditemukan."}
+    end
+  end
+
+  # Laporan pelatihan (Sprint 16 §11.2): sesi + peserta + kepatuhan
+  # pelatihan wajib. Permission reports.export + training.view.
+  # Tanpa kontak pribadi, tanpa alasan pembatalan. Biaya kosong
+  # tidak dianggap nol (dinyatakan di catatan). Kepatuhan adalah
+  # keadaan hari ini, tidak terikat rentang tanggal sesi.
+  defp build_pelatihan(params) do
+    today = Attendance.jakarta_today()
+
+    with {:ok, date_from} <-
+           parse_date(params["date_from"], Date.add(today, -180), "Tanggal mulai"),
+         {:ok, date_to} <- parse_date(params["date_to"], Date.add(today, 180), "Tanggal selesai"),
+         :ok <- check_range(date_from, date_to),
+         {:ok, catalog_id} <- parse_catalog(params["catalog_id"]),
+         {:ok, category} <-
+           parse_choice(params["category"], Training.Catalog.categories(), "Kategori pelatihan"),
+         {:ok, department_id} <- parse_department(params["department_id"]),
+         {:ok, session_status} <-
+           parse_choice(params["session_status"], Training.Session.statuses(), "Status sesi"),
+         {:ok, participant_status} <-
+           parse_choice(
+             params["participant_status"],
+             Training.Participant.statuses(),
+             "Status peserta"
+           ) do
+      filters = %{
+        date_from: date_from,
+        date_to: date_to,
+        catalog_id: catalog_id,
+        category: category,
+        department_id: department_id,
+        session_status: session_status,
+        participant_status: participant_status
+      }
+
+      session_rows = Training.report_sessions(filters)
+      participants = Training.report_participants(filters)
+      compliance = training_compliance_rows(filters, today)
+
+      sesi = %Dataset{
+        key: "pelatihan_sesi",
+        sheet_name: "Sesi",
+        columns:
+          Dataset.columns([
+            {"Katalog", :text, 28},
+            {"Kategori", :text, 18},
+            {"Penyelenggara", :text, 22},
+            {"Mulai (WIB)", :datetime, 17},
+            {"Selesai (WIB)", :datetime, 17},
+            {"Tempat/Media", :text, 26},
+            {"Pemateri", :text, 24},
+            {"Kapasitas", :integer, 11},
+            {"Terdaftar", :integer, 11},
+            {"Daftar Tunggu", :integer, 13},
+            {"Hadir", :integer, 9},
+            {"Selesai", :integer, 9},
+            {"Belum Dicatat", :integer, 13},
+            {"Status Sesi", :text, 13},
+            {"Biaya per Peserta", :money, 17},
+            {"Total Biaya", :money, 15}
+          ]),
+        rows: Enum.map(session_rows, &training_session_row/1)
+      }
+
+      peserta = %Dataset{
+        key: "pelatihan_peserta",
+        sheet_name: "Peserta",
+        columns:
+          Dataset.columns([
+            {"Sesi (Mulai WIB)", :datetime, 17},
+            {"Katalog", :text, 28},
+            {"Nama", :text, 26},
+            {"Kode Karyawan", :text, 14},
+            {"Departemen", :text, 20},
+            {"Jabatan", :text, 20},
+            {"Status Karyawan", :text, 15},
+            {"Status Peserta", :text, 16},
+            {"Kehadiran", :text, 14},
+            {"Nilai", :integer, 9},
+            {"Penyelesaian", :text, 15},
+            {"Sertifikat Terarsip", :text, 18},
+            {"Kedaluwarsa Sertifikat", :date, 20}
+          ]),
+        rows: Enum.map(participants, &training_participant_row/1)
+      }
+
+      kepatuhan = %Dataset{
+        key: "pelatihan_kepatuhan",
+        sheet_name: "Kepatuhan Wajib",
+        columns:
+          Dataset.columns([
+            {"Katalog Wajib", :text, 28},
+            {"Nama", :text, 26},
+            {"Kode Karyawan", :text, 14},
+            {"Departemen", :text, 20},
+            {"Jabatan", :text, 20},
+            {"Kepatuhan", :text, 20},
+            {"Penyelesaian Terakhir", :date, 20},
+            {"Kedaluwarsa Sertifikat", :date, 20}
+          ]),
+        rows: Enum.map(compliance.rows, &training_compliance_row/1)
+      }
+
+      kepatuhan_ringkasan = %Dataset{
+        key: "pelatihan_kepatuhan_ringkasan",
+        sheet_name: "Ringkasan Kepatuhan",
+        columns:
+          Dataset.columns([
+            {"Katalog Wajib", :text, 32},
+            {"Cakupan", :integer, 11},
+            {"Patuh", :integer, 11},
+            {"Segera Kedaluwarsa", :integer, 19},
+            {"Belum Patuh", :integer, 13}
+          ]),
+        rows:
+          Enum.map(compliance.summary, fn entry ->
+            [
+              entry.catalog.title,
+              entry.scope_count,
+              entry.compliant_count,
+              entry.expiring_soon_count,
+              entry.non_compliant_count
+            ]
+          end)
+      }
+
+      empty_cost_sessions =
+        Enum.count(session_rows, &is_nil(&1.session.total_cost))
+
+      total_cost =
+        session_rows
+        |> Enum.map(& &1.session.total_cost)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.sum()
+
+      {:ok,
+       %{
+         datasets: [sesi, peserta, kepatuhan, kepatuhan_ringkasan],
+         filters:
+           compact_filters(%{
+             "date_from" => Date.to_iso8601(date_from),
+             "date_to" => Date.to_iso8601(date_to),
+             "catalog_id" => catalog_id,
+             "category" => category,
+             "department_id" => department_id,
+             "session_status" => session_status,
+             "participant_status" => participant_status
+           }),
+         file_filter: nil,
+         filter_summary: "Sesi #{format_date_id(date_from)} s.d. #{format_date_id(date_to)}",
+         note:
+           "Total biaya tercatat #{Training.format_rupiah(total_cost)}; " <>
+             "#{empty_cost_sessions} sesi biayanya kosong dan tidak dihitung sebagai nol. " <>
+             "Kepatuhan adalah keadaan hari ini. PDF hanya sesi + ringkasan kepatuhan; " <>
+             "rincian peserta hanya CSV/XLSX. Tanpa kontak pribadi dan alasan pembatalan."
+       }}
+    end
+  end
+
+  defp training_session_row(%{session: session, counts: counts}) do
+    catalog = session.catalog
+
+    trainer =
+      [session.trainer_employee && session.trainer_employee.name, session.trainer_name]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" · ")
+
+    [
+      catalog.title,
+      Training.Catalog.category_label(catalog.category),
+      Training.Catalog.provider_label(catalog),
+      jakarta(session.starts_at),
+      jakarta(session.ends_at),
+      session.location,
+      present(trainer),
+      session.capacity,
+      counts.seat,
+      counts.waitlist,
+      counts.hadir,
+      counts.selesai,
+      counts.belum_dicatat,
+      Training.Session.status_label(session.status),
+      session.cost_per_participant,
+      session.total_cost
+    ]
+  end
+
+  defp training_participant_row(participant) do
+    employee = participant.employee
+    document = Training.current_certificate_document(participant)
+
+    [
+      jakarta(participant.session.starts_at),
+      participant.session.catalog.title,
+      employee.name,
+      employee.employee_code,
+      department_name(employee),
+      employee.position && employee.position.name,
+      Employee.status_label(employee.status),
+      Training.Participant.status_label(participant.status),
+      Training.Participant.attendance_label(participant.attendance),
+      participant.score,
+      training_completion_label(participant),
+      yes_no(not is_nil(document)),
+      document && document.expires_on
+    ]
+  end
+
+  # Peserta tidak hadir terbaca tidak selesai di laporan (§6.2).
+  defp training_completion_label(%{completion: completion}) when not is_nil(completion),
+    do: Training.Participant.completion_label(completion)
+
+  defp training_completion_label(%{attendance: "tidak_hadir"}), do: "Tidak selesai"
+  defp training_completion_label(_participant), do: "Belum dicatat"
+
+  defp training_compliance_rows(filters, today) do
+    entries =
+      today
+      |> Training.compliance()
+      |> Enum.filter(fn entry ->
+        (is_nil(filters.catalog_id) or entry.catalog.id == filters.catalog_id) and
+          (is_nil(filters.category) or entry.catalog.category == filters.category)
+      end)
+
+    rows =
+      Enum.flat_map(entries, fn entry ->
+        entry.rows
+        |> Enum.filter(fn row ->
+          is_nil(filters.department_id) or row.employee.department_id == filters.department_id
+        end)
+        |> Enum.map(&Map.put(&1, :catalog, entry.catalog))
+      end)
+
+    %{summary: entries, rows: rows}
+  end
+
+  defp training_compliance_row(row) do
+    employee = row.employee
+
+    [
+      row.catalog.title,
+      employee.name,
+      employee.employee_code,
+      department_name(employee),
+      employee.position && employee.position.name,
+      Training.compliance_status_label(row.status),
+      row.last_completion,
+      row.certificate_expires_on
+    ]
+  end
+
+  defp parse_catalog(nil), do: {:ok, nil}
+  defp parse_catalog(""), do: {:ok, nil}
+
+  defp parse_catalog(value) do
+    case Integer.parse(to_string(value)) do
+      {id, ""} -> {:ok, id}
+      _ -> {:error, "Katalog pelatihan tidak valid."}
     end
   end
 

@@ -772,3 +772,63 @@ tanpa komentar/alasan/tanggapan, audit unduhan pola FR-09.
 Status: implementasi + test selesai lokal 21 Des 2026; push/
 deploy + verifikasi live menyusul oleh parent (siklus tahunan
 riil dibuka HR saat perusahaan siap, bukan uji deploy).
+
+## Sprint 16 — Pelatihan (FR-14, disetujui Riszkhy 21 Des 2026)
+
+Katalog pelatihan kategori tetap 6 (Keselamatan & K3, Teknis
+Produksi, Kualitas, Kepemimpinan, Administrasi, Lainnya),
+penyelenggara internal/eksternal, bersertifikat + masa berlaku
+bulan, aktif/nonaktif, tanpa seed katalog karangan. Sesi per
+katalog dengan tanggal+jam Asia/Jakarta, tempat/media, pemateri
+internal karyawan dan/atau eksternal nama bebas, kapasitas wajib,
+status terjadwal → berjalan → selesai | dibatalkan beralasan;
+kapasitas tidak bisa turun di bawah jumlah terdaftar. Peserta
+didaftarkan HR (OI-32) tunggal/massal centang/massal satu
+departemen dengan hasil per karyawan; kapasitas penuh masuk
+daftar tunggu berurutan dan naik otomatis dalam transaksi
+terkunci baris sesi saat kursi kosong (batal/kapasitas naik),
+peserta nonaktif di daftar tunggu dilewati berpenanda. Bentrok
+shift (termasuk malam lintas tengah malam; non-shift jam TBD
+berpenanda), sesi lain, dan cuti disetujui diperingatkan tanpa
+memblokir — konfirmasi HR tercatat, shift/absensi/cuti tidak
+diubah. Kehadiran hadir/tidak (massal bisa), nilai opsional
+0-100 hanya peserta hadir, selesai mensyaratkan hadir, belum
+dicatat dibedakan dari tidak hadir, koreksi sesudah sesi selesai
+wajib beralasan masuk riwayat peserta.
+
+Sertifikat peserta selesai diunggah HR memakai validasi dokumen
+Sprint 13 persis (jpg/png/webp/pdf maks 10 MB, magic bytes, IS3
+private `R2_*`, upload diblokir produksi bila storage belum S3)
+menjadi dokumen karyawan jenis sertifikat dengan `expires_on`
+dari masa berlaku katalog, tautan peserta ↔ dokumen, unggah
+ulang mengganti versi seri yang sama, penanda "Sertifikat belum
+diarsipkan"; pengingat kedaluwarsa P4 dan akses atasan OI-19
+bekerja tanpa jalur baru. Pelatihan wajib (OI-31) cakupan
+departemen dan/atau jabatan atau semua karyawan aktif; patuh =
+selesai + sertifikat terarsip belum kedaluwarsa (tanpa sertifikat:
+penyelesaian dalam masa berlaku kepatuhan), panel kepatuhan HR
+dengan tombol daftarkan ke sesi terdekat, ringkasan mingguan ke
+`training.view` + atasan tanpa nama di email, tidak memblokir
+proses lain. Biaya per peserta/total opsional hanya HR, tidak
+masuk notifikasi/email/payroll. LMS e-learning di luar scope
+(OI-33); tautan media sesi hanya teks tempat/media.
+
+Permission baru `training.view` + `training.manage` (total
+**31**), bawaan HR + System Admin, migrasi menyisipkan ke role
+live pola Sprint 11/13/14/15; karyawan/atasan lewat hubungan
+karyawan (Pelatihan Saya, Pelatihan Bawahan, tanpa biaya). UI HR
+`/hr/pelatihan` + katalog/sesi/kepatuhan, menu sidebar sesuai
+peran, bottom nav mobile tetap 6 menu (Pelatihan Saya lewat
+sidebar desktop + tautan Profil Saya). Panel dashboard
+"Pelatihan" gate `training.view`: sesi 30 hari ke depan, sesi
+lewat jadwal belum ditutup, sertifikat belum terarsip, katalog
+wajib belum patuh. Notifikasi kategori baru `pelatihan`
+(terdaftar, daftar tunggu, naik, batal, sesi diubah/dibatalkan,
+pengingat H-3/H-1, selesai, sertifikat, ringkasan kepatuhan),
+email tanpa nilai/biaya/alasan, pelaku dilewati. Laporan
+pelatihan sesi/peserta/kepatuhan CSV/XLSX, PDF sesi + ringkasan
+kepatuhan, permission `reports.export` + `training.view`, audit
+unduhan pola FR-09. Status: implementasi + test selesai lokal
+21 Des 2026; push/deploy + verifikasi live menyusul oleh parent
+(termasuk upload sertifikat uji nyata sebagai bukti IS3 jalur
+sertifikat pelatihan).

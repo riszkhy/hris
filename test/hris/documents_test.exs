@@ -27,7 +27,7 @@ defmodule Hris.DocumentsTest do
 
   describe "permission baru (Sprint 13)" do
     test "24 permission, HR + System Admin bawaan dapat documents.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 29
+      assert length(Authorization.permission_keys()) == 31
       assert "documents.view" in Authorization.permission_keys()
       assert "documents.manage" in Authorization.permission_keys()
 
@@ -74,6 +74,33 @@ defmodule Hris.DocumentsTest do
         )
       end
 
+      # Sprint 16: training_participants ber-FK ke employee_documents,
+      # jadi migrasi pelatihan di-rollback dulu (urutan migrasi nyata)
+      # dan dinaikkan lagi sesudahnya.
+      training_migration = Hris.Repo.Migrations.CreateTraining
+
+      unless Code.ensure_loaded?(training_migration) do
+        Code.require_file(
+          "priv/repo/migrations/20261221200000_create_training.exs",
+          File.cwd!()
+        )
+      end
+
+      run_training_migration = fn operation ->
+        Ecto.Migration.Runner.run(
+          Repo,
+          Repo.config(),
+          20_261_221_200_000,
+          training_migration,
+          :forward,
+          operation,
+          operation,
+          log: false
+        )
+      end
+
+      run_training_migration.(:down)
+
       # Simulasikan database live sebelum Sprint 13.
       run_migration.(:forward, :down)
 
@@ -96,6 +123,8 @@ defmodule Hris.DocumentsTest do
 
       assert Repo.aggregate(EmployeeDocument, :count) == 0
       assert Repo.aggregate(AccessLog, :count) == 0
+
+      run_training_migration.(:up)
     end
   end
 

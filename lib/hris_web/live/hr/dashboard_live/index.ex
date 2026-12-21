@@ -41,12 +41,20 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         Hris.Appraisal.dashboard_panel(summary.today)
       end
 
+    # Panel pelatihan (Sprint 16) hanya pemegang training.view/
+    # manage; tanpa biaya dan tanpa nilai.
+    training_panel =
+      if Hris.Training.can_view?(user) do
+        Hris.Training.dashboard_panel(summary.today)
+      end
+
     {:ok,
      socket
      |> assign(:summary, summary)
      |> assign(:documents_panel, documents_panel)
      |> assign(:recruitment_panel, recruitment_panel)
-     |> assign(:appraisal_panel, appraisal_panel)}
+     |> assign(:appraisal_panel, appraisal_panel)
+     |> assign(:training_panel, training_panel)}
   end
 
   @impl true
@@ -290,6 +298,85 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
             peserta lewat batas tahap
           </li>
         </ul>
+      </section>
+
+      <section
+        :if={@training_panel}
+        id="dashboard-pelatihan"
+        class="rounded-box bg-base-200/60 p-4"
+      >
+        <h2 class="pb-2 font-semibold">
+          <.link navigate={~p"/hr/pelatihan"} class="hover:underline">Pelatihan</.link>
+        </h2>
+        <div class="grid gap-4 lg:grid-cols-2">
+          <div>
+            <h3 class="text-sm font-medium">Sesi 30 hari ke depan</h3>
+            <p :if={@training_panel.upcoming == []} class="mt-1 text-sm">
+              Tidak ada sesi terjadwal 30 hari ke depan.
+            </p>
+            <ul class="mt-1 space-y-1 text-sm">
+              <li :for={session <- @training_panel.upcoming}>
+                <.link
+                  navigate={~p"/hr/pelatihan/sesi/#{session.id}"}
+                  class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+                >
+                  <span class="font-medium">{session.catalog.title}</span>
+                  <span>{Hris.Training.session_when_label(session)}</span>
+                  <span class="badge badge-primary">
+                    {Map.get(@training_panel.upcoming_counts, session.id, %{seat: 0}).seat} terdaftar
+                  </span>
+                  <span
+                    :if={
+                      Map.get(@training_panel.upcoming_counts, session.id, %{waitlist: 0}).waitlist >
+                        0
+                    }
+                    class="badge badge-warning"
+                  >
+                    {Map.get(@training_panel.upcoming_counts, session.id).waitlist} daftar tunggu
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </div>
+          <ul class="space-y-1 text-sm">
+            <li :if={@training_panel.overdue_count > 0}>
+              <.link
+                navigate={~p"/hr/pelatihan"}
+                class="flex min-h-11 items-center gap-2 hover:underline"
+              >
+                <span class="badge badge-error">{@training_panel.overdue_count}</span>
+                sesi lewat jadwal, belum ditutup
+              </.link>
+            </li>
+            <li :if={@training_panel.unarchived_count > 0}>
+              <.link
+                navigate={~p"/hr/pelatihan"}
+                class="flex min-h-11 items-center gap-2 hover:underline"
+              >
+                <span class="badge badge-warning">{@training_panel.unarchived_count}</span>
+                sertifikat selesai belum diarsipkan
+              </.link>
+            </li>
+            <li :for={entry <- @training_panel.mandatory}>
+              <.link
+                navigate={~p"/hr/pelatihan/kepatuhan"}
+                class="flex min-h-11 items-center gap-2 hover:underline"
+              >
+                <span class="badge badge-warning">{entry.non_compliant_count}</span>
+                belum patuh pelatihan wajib {entry.catalog.title}
+              </.link>
+            </li>
+            <li
+              :if={
+                @training_panel.overdue_count == 0 and @training_panel.unarchived_count == 0 and
+                  @training_panel.mandatory == []
+              }
+              class="flex min-h-11 items-center"
+            >
+              Tidak ada sesi lewat jadwal, sertifikat belum terarsip, atau kepatuhan tertunggak.
+            </li>
+          </ul>
+        </div>
       </section>
     </Layouts.app>
     """

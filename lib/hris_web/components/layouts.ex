@@ -41,7 +41,9 @@ defmodule HrisWeb.Layouts do
     # Rekrutmen (Sprint 14): view atau manage (manage implisit baca).
     {"/hr/rekrutmen", "Rekrutmen", "hero-user-plus", ["recruitment.view", "recruitment.manage"]},
     # Appraisal (Sprint 15): view atau manage (manage implisit baca).
-    {"/hr/appraisal", "Appraisal", "hero-chart-bar", ["appraisal.view", "appraisal.manage"]}
+    {"/hr/appraisal", "Appraisal", "hero-chart-bar", ["appraisal.view", "appraisal.manage"]},
+    # Pelatihan (Sprint 16): view atau manage (manage implisit baca).
+    {"/hr/pelatihan", "Pelatihan", "hero-academic-cap", ["training.view", "training.manage"]}
   ]
 
   @atasan_menus [
@@ -76,15 +78,17 @@ defmodule HrisWeb.Layouts do
     user = assigns.current_scope && assigns.current_scope.user
 
     flags = appraisal_flags(user)
+    training_flags = training_flags(user)
 
     assigns =
       assigns
       |> assign(:employee_menus, @employee_menus)
       |> assign(:module_menus, visible_module_menus(user))
       |> assign(:appraisal_flags, flags)
-      |> assign(:atasan_menus, atasan_menus(flags))
+      |> assign(:training_flags, training_flags)
+      |> assign(:atasan_menus, atasan_menus(flags, training_flags))
       |> assign(:user, user)
-      |> assign(:role_menus, role_menus(user, flags))
+      |> assign(:role_menus, role_menus(user, flags, training_flags))
       |> assign(:pending_count, pending_count(user))
       |> assign(:notification_unread_count, notification_unread_count(user))
 
@@ -174,7 +178,7 @@ defmodule HrisWeb.Layouts do
           </div>
           <.menu_group
             title="Saya"
-            menus={employee_sidebar_menus(@appraisal_flags)}
+            menus={employee_sidebar_menus(@appraisal_flags, @training_flags)}
             current_path={@current_path}
           />
         </nav>
@@ -324,21 +328,36 @@ defmodule HrisWeb.Layouts do
   defp appraisal_flags(nil), do: %{employee: false, atasan: false}
   defp appraisal_flags(user), do: Hris.Appraisal.menu_flags(user)
 
+  defp training_flags(nil), do: %{employee: false, atasan: false}
+  defp training_flags(user), do: Hris.Training.menu_flags(user)
+
   # Appraisal Bawahan (Sprint 15) hanya tampil bila punya bawahan
   # langsung atau menjadi penilai peserta siklus berjalan.
-  defp atasan_menus(flags) do
-    if flags.atasan do
-      @atasan_menus ++ [{"/atasan/appraisal", "Appraisal Bawahan", "hero-chart-bar"}]
+  # Pelatihan Bawahan (Sprint 16) hanya bila punya bawahan aktif.
+  defp atasan_menus(flags, training_flags) do
+    menus = @atasan_menus
+
+    menus =
+      if flags.atasan do
+        menus ++ [{"/atasan/appraisal", "Appraisal Bawahan", "hero-chart-bar"}]
+      else
+        menus
+      end
+
+    if training_flags.atasan do
+      menus ++ [{"/atasan/pelatihan", "Pelatihan Bawahan", "hero-academic-cap"}]
     else
-      @atasan_menus
+      menus
     end
   end
 
-  defp employee_sidebar_menus(appraisal_flags) do
+  defp employee_sidebar_menus(appraisal_flags, training_flags) do
     # Navigasi bawah HP tetap 6 menu FR-08; Lembur Saya + Dokumen
     # Saya (Sprint 13) hanya sidebar desktop, pola yang sama.
     # Appraisal Saya (Sprint 15): hanya akun terhubung karyawan;
     # navigasi bawah HP tetap 6 menu.
+    # Pelatihan Saya (Sprint 16): hanya akun terhubung karyawan;
+    # navigasi bawah HP tetap 6 menu, mobile lewat Profil Saya.
     Enum.map(@employee_menus, fn {path, label, icon} -> {path, label <> " Saya", icon} end) ++
       [
         {"/lembur-saya", "Lembur Saya", "hero-bolt"},
@@ -349,6 +368,10 @@ defmodule HrisWeb.Layouts do
       ] ++
       if(appraisal_flags.employee,
         do: [{"/appraisal-saya", "Appraisal Saya", "hero-chart-bar"}],
+        else: []
+      ) ++
+      if(training_flags.employee,
+        do: [{"/pelatihan-saya", "Pelatihan Saya", "hero-academic-cap"}],
         else: []
       )
   end
@@ -376,15 +399,26 @@ defmodule HrisWeb.Layouts do
       Hris.Authorization.can?(user, "leave.view")
   end
 
-  defp role_menus(nil, _flags), do: []
+  defp role_menus(nil, _flags, _training_flags), do: []
 
-  defp role_menus(user, flags) do
+  defp role_menus(user, flags, training_flags) do
     menus = visible_module_menus(user)
-    menus = if show_atasan_menus?(user), do: menus ++ atasan_menus(flags), else: menus
+
+    menus =
+      if show_atasan_menus?(user),
+        do: menus ++ atasan_menus(flags, training_flags),
+        else: menus
 
     menus =
       if flags.employee do
         menus ++ [{"/appraisal-saya", "Appraisal Saya", "hero-chart-bar"}]
+      else
+        menus
+      end
+
+    menus =
+      if training_flags.employee do
+        menus ++ [{"/pelatihan-saya", "Pelatihan Saya", "hero-academic-cap"}]
       else
         menus
       end

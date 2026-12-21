@@ -88,13 +88,20 @@ defmodule HrisWeb.ProfilSayaLive do
         </div>
       </dl>
 
-      <p :if={@employee} class="mt-4">
+      <p :if={@employee} class="mt-4 flex flex-wrap gap-2">
         <.link
           navigate={~p"/dokumen-saya"}
           id="profile-documents-link"
           class="btn btn-primary btn-soft min-h-11"
         >
           Dokumen Saya
+        </.link>
+        <.link
+          navigate={~p"/pelatihan-saya"}
+          id="profile-training-link"
+          class="btn btn-primary btn-soft min-h-11"
+        >
+          Pelatihan Saya
         </.link>
       </p>
     </Layouts.app>
