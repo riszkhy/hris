@@ -39,7 +39,9 @@ defmodule HrisWeb.Layouts do
     {"/hr/cuti", "Cuti", "hero-sun", "leave.view"},
     {"/hr/penggajian", "Penggajian", "hero-banknotes", "payroll.view"},
     # Rekrutmen (Sprint 14): view atau manage (manage implisit baca).
-    {"/hr/rekrutmen", "Rekrutmen", "hero-user-plus", ["recruitment.view", "recruitment.manage"]}
+    {"/hr/rekrutmen", "Rekrutmen", "hero-user-plus", ["recruitment.view", "recruitment.manage"]},
+    # Appraisal (Sprint 15): view atau manage (manage implisit baca).
+    {"/hr/appraisal", "Appraisal", "hero-chart-bar", ["appraisal.view", "appraisal.manage"]}
   ]
 
   @atasan_menus [
@@ -73,13 +75,16 @@ defmodule HrisWeb.Layouts do
   def app(assigns) do
     user = assigns.current_scope && assigns.current_scope.user
 
+    flags = appraisal_flags(user)
+
     assigns =
       assigns
       |> assign(:employee_menus, @employee_menus)
       |> assign(:module_menus, visible_module_menus(user))
-      |> assign(:atasan_menus, @atasan_menus)
+      |> assign(:appraisal_flags, flags)
+      |> assign(:atasan_menus, atasan_menus(flags))
       |> assign(:user, user)
-      |> assign(:role_menus, role_menus(user))
+      |> assign(:role_menus, role_menus(user, flags))
       |> assign(:pending_count, pending_count(user))
       |> assign(:notification_unread_count, notification_unread_count(user))
 
@@ -167,7 +172,11 @@ defmodule HrisWeb.Layouts do
               </span>
             </.link>
           </div>
-          <.menu_group title="Saya" menus={employee_sidebar_menus()} current_path={@current_path} />
+          <.menu_group
+            title="Saya"
+            menus={employee_sidebar_menus(@appraisal_flags)}
+            current_path={@current_path}
+          />
         </nav>
 
         <div class="sidebar-footer border-t border-white/15 px-5 py-3 text-sm">
@@ -312,9 +321,24 @@ defmodule HrisWeb.Layouts do
     """
   end
 
-  defp employee_sidebar_menus do
+  defp appraisal_flags(nil), do: %{employee: false, atasan: false}
+  defp appraisal_flags(user), do: Hris.Appraisal.menu_flags(user)
+
+  # Appraisal Bawahan (Sprint 15) hanya tampil bila punya bawahan
+  # langsung atau menjadi penilai peserta siklus berjalan.
+  defp atasan_menus(flags) do
+    if flags.atasan do
+      @atasan_menus ++ [{"/atasan/appraisal", "Appraisal Bawahan", "hero-chart-bar"}]
+    else
+      @atasan_menus
+    end
+  end
+
+  defp employee_sidebar_menus(appraisal_flags) do
     # Navigasi bawah HP tetap 6 menu FR-08; Lembur Saya + Dokumen
     # Saya (Sprint 13) hanya sidebar desktop, pola yang sama.
+    # Appraisal Saya (Sprint 15): hanya akun terhubung karyawan;
+    # navigasi bawah HP tetap 6 menu.
     Enum.map(@employee_menus, fn {path, label, icon} -> {path, label <> " Saya", icon} end) ++
       [
         {"/lembur-saya", "Lembur Saya", "hero-bolt"},
@@ -322,7 +346,11 @@ defmodule HrisWeb.Layouts do
         # Interview Saya (Sprint 14): sidebar desktop saja, navigasi
         # bawah HP tetap 6 menu.
         {"/interview-saya", "Interview Saya", "hero-chat-bubble-left-right"}
-      ]
+      ] ++
+      if(appraisal_flags.employee,
+        do: [{"/appraisal-saya", "Appraisal Saya", "hero-chart-bar"}],
+        else: []
+      )
   end
 
   defp visible_module_menus(nil), do: []
@@ -348,11 +376,18 @@ defmodule HrisWeb.Layouts do
       Hris.Authorization.can?(user, "leave.view")
   end
 
-  defp role_menus(nil), do: []
+  defp role_menus(nil, _flags), do: []
 
-  defp role_menus(user) do
+  defp role_menus(user, flags) do
     menus = visible_module_menus(user)
-    menus = if show_atasan_menus?(user), do: menus ++ @atasan_menus, else: menus
+    menus = if show_atasan_menus?(user), do: menus ++ atasan_menus(flags), else: menus
+
+    menus =
+      if flags.employee do
+        menus ++ [{"/appraisal-saya", "Appraisal Saya", "hero-chart-bar"}]
+      else
+        menus
+      end
 
     if Hris.Authorization.system_admin?(user) do
       menus ++ [{"/setting/pengguna", "Setting", "hero-cog-6-tooth"}]

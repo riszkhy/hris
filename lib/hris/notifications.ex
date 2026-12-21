@@ -348,7 +348,8 @@ defmodule Hris.Notifications do
   end
 
   def set_email_preference(user_id, category, enabled)
-      when category in ~w(approval keputusan pengingat sistem rekrutmen) and is_boolean(enabled) do
+      when category in ~w(approval keputusan pengingat sistem rekrutmen appraisal) and
+             is_boolean(enabled) do
     %Preference{}
     |> Preference.changeset(%{
       user_id: user_id,

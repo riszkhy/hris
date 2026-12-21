@@ -16,7 +16,7 @@ defmodule Hris.Reports do
 
   import Ecto.Query, warn: false
 
-  alias Hris.{Attendance, Employees, Leave, Overtime, Payroll, Recruitment, Repo}
+  alias Hris.{Appraisal, Attendance, Employees, Leave, Overtime, Payroll, Recruitment, Repo}
   alias Hris.Attendance.Attendance, as: AttendanceRecord
   alias Hris.Employees.Employee
   alias Hris.Leave.Request, as: LeaveRequest
@@ -27,14 +27,15 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen)
+  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen appraisal)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
   @csv_datasets %{
     "lembur" => %{"pengajuan" => "lembur", "ringkasan" => "lembur_ringkasan"},
     "cuti" => %{"pengajuan" => "cuti", "saldo" => "cuti_saldo"},
-    "payroll" => %{"slip" => "payroll", "belum_ada_slip" => "payroll_belum_ada_slip"}
+    "payroll" => %{"slip" => "payroll", "belum_ada_slip" => "payroll_belum_ada_slip"},
+    "appraisal" => %{"hasil" => "appraisal", "distribusi" => "appraisal_distribusi"}
   }
 
   @titles %{
@@ -44,7 +45,8 @@ defmodule Hris.Reports do
     "payroll" => "Laporan Payroll",
     "karyawan" => "Laporan Data Karyawan",
     "harian21" => "Laporan Pemantauan Harian 21 Hari",
-    "rekrutmen" => "Laporan Rekrutmen"
+    "rekrutmen" => "Laporan Rekrutmen",
+    "appraisal" => "Laporan Appraisal"
   }
 
   @orientations %{
@@ -54,7 +56,8 @@ defmodule Hris.Reports do
     "payroll" => :landscape,
     "karyawan" => :portrait,
     "harian21" => :portrait,
-    "rekrutmen" => :landscape
+    "rekrutmen" => :landscape,
+    "appraisal" => :landscape
   }
 
   @source_paths %{
@@ -64,7 +67,8 @@ defmodule Hris.Reports do
     "payroll" => "/hr/penggajian",
     "karyawan" => "/hr/karyawan",
     "harian21" => "/hr/harian-21",
-    "rekrutmen" => "/hr/rekrutmen"
+    "rekrutmen" => "/hr/rekrutmen",
+    "appraisal" => "/hr/appraisal"
   }
 
   def report_keys, do: @report_keys
@@ -76,6 +80,9 @@ defmodule Hris.Reports do
 
   @doc "Permission yang dituntut laporan ini (payroll terpisah, memuat gaji)."
   def permission_for("payroll"), do: "reports.export_payroll"
+  # Appraisal memuat nilai: permission export tersendiri setara
+  # payroll, tidak cukup reports.export biasa (Sprint 15 §11.2).
+  def permission_for("appraisal"), do: "reports.export_appraisal"
   def permission_for(_report), do: "reports.export"
 
   @doc """
@@ -166,6 +173,14 @@ defmodule Hris.Reports do
     end
   end
 
+  defp select_datasets("appraisal", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key in ["appraisal_distribusi", "appraisal_ringkasan"]))}
+  end
+
+  defp select_datasets("appraisal", "xlsx", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key in ["appraisal", "appraisal_distribusi"]))}
+  end
+
   defp select_datasets(_report, _format, _dataset_param, datasets), do: {:ok, datasets}
 
   defp check_row_limit(datasets) do
@@ -230,6 +245,7 @@ defmodule Hris.Reports do
   defp build_datasets("karyawan", params), do: build_karyawan(params)
   defp build_datasets("harian21", params), do: build_harian21(params)
   defp build_datasets("rekrutmen", params), do: build_rekrutmen(params)
+  defp build_datasets("appraisal", params), do: build_appraisal(params)
 
   defp build_absensi(params) do
     today = Attendance.jakarta_today()
@@ -998,6 +1014,140 @@ defmodule Hris.Reports do
       date = history.inserted_at |> Attendance.to_jakarta() |> NaiveDateTime.to_date()
       Map.put_new(acc, history.to_stage, date)
     end)
+  end
+
+  # Laporan appraisal (Sprint 15 §11.2): hasil per peserta +
+  # distribusi kategori x departemen + ringkasan progres (PDF).
+  # Tanpa komentar diri/atasan, alasan kalibrasi, dan tanggapan.
+  defp build_appraisal(params) do
+    with {:ok, cycle} <- parse_appraisal_cycle(params["cycle_id"]),
+         {:ok, department_id} <- parse_department(params["department_id"]),
+         {:ok, status} <-
+           parse_choice(params["status"], ~w(tetap kontrak harian), "Status karyawan"),
+         {:ok, category} <-
+           parse_choice(params["category"], Appraisal.categories(), "Kategori hasil") do
+      filters = %{
+        "department_id" => department_id,
+        "status" => status,
+        "category" => category
+      }
+
+      participants = Appraisal.report_rows(cycle.id, filters)
+      progress = Appraisal.progress(cycle)
+
+      hasil = %Dataset{
+        key: "appraisal",
+        sheet_name: "Hasil per Peserta",
+        columns:
+          Dataset.columns([
+            {"Siklus", :text, 24},
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen (snapshot)", :text, 20},
+            {"Jabatan (snapshot)", :text, 20},
+            {"Status (snapshot)", :text, 14},
+            {"Penilai", :text, 24},
+            {"Tahap", :text, 18},
+            {"Nilai Aspek", :decimal, 12},
+            {"Nilai Goals", :decimal, 12},
+            {"Nilai Terhitung", :decimal, 14},
+            {"Nilai Resmi", :decimal, 12},
+            {"Kategori", :text, 20},
+            {"Dikalibrasi", :text, 12},
+            {"Tanpa Goals", :text, 12},
+            {"Rekomendasi", :text, 22}
+          ]),
+        rows: Enum.map(participants, &appraisal_row(&1, cycle))
+      }
+
+      distribusi = %Dataset{
+        key: "appraisal_distribusi",
+        sheet_name: "Distribusi Kategori",
+        columns:
+          Dataset.columns([
+            {"Departemen (snapshot)", :text, 24},
+            {"Kategori", :text, 22},
+            {"Jumlah Peserta", :integer, 16}
+          ]),
+        rows:
+          Enum.map(Appraisal.distribution(cycle.id), fn row ->
+            [row.department, row.category, row.count]
+          end)
+      }
+
+      ringkasan = %Dataset{
+        key: "appraisal_ringkasan",
+        sheet_name: "Ringkasan Progres",
+        columns:
+          Dataset.columns([
+            {"Progres", :text, 32},
+            {"Jumlah", :integer, 14}
+          ]),
+        rows: [
+          ["Total peserta", progress.total],
+          ["Goals disetujui/tanpa goals", progress.goals_approved],
+          ["Penilaian diri terkirim/dilewati", progress.self_done],
+          ["Penilaian atasan terkirim", progress.supervisor_done],
+          ["Hasil diterbitkan", progress.published],
+          ["Tidak dinilai", progress.not_rated],
+          ["Lewat batas tahap", progress.overdue]
+        ]
+      }
+
+      {:ok,
+       %{
+         datasets: [hasil, distribusi, ringkasan],
+         filters:
+           compact_filters(%{
+             "cycle_id" => cycle.id,
+             "department_id" => department_id,
+             "status" => status,
+             "category" => category
+           }),
+         file_filter: "siklus-#{cycle.year}",
+         filter_summary: "Siklus #{cycle.name} (#{cycle.year})",
+         note:
+           "Tanpa komentar diri/atasan, alasan kalibrasi, dan tanggapan karyawan. PDF hanya distribusi + ringkasan progres."
+       }}
+    end
+  end
+
+  defp appraisal_row(participant, cycle) do
+    [
+      cycle.name,
+      participant.employee.employee_code,
+      participant.employee.name,
+      participant.department_name_snapshot,
+      participant.position_name_snapshot,
+      Employee.status_label(participant.employee_status_snapshot),
+      (participant.rater_employee && participant.rater_employee.name) ||
+        "HR (tanpa atasan)",
+      Appraisal.Participant.stage_label(participant.stage),
+      decimal_value(participant.aspect_score),
+      decimal_value(participant.goals_score),
+      decimal_value(participant.computed_score),
+      decimal_value(participant.official_score),
+      participant.category,
+      yes_no(participant.calibrated),
+      yes_no(participant.without_goals),
+      participant.recommendation_category &&
+        Appraisal.recommendation_label(participant.recommendation_category)
+    ]
+  end
+
+  defp decimal_value(nil), do: nil
+  defp decimal_value(%Decimal{} = value), do: Decimal.to_float(value)
+
+  defp parse_appraisal_cycle(nil), do: {:error, "Siklus appraisal wajib dipilih."}
+  defp parse_appraisal_cycle(""), do: {:error, "Siklus appraisal wajib dipilih."}
+
+  defp parse_appraisal_cycle(value) do
+    with {id, ""} <- Integer.parse(to_string(value)),
+         %Appraisal.Cycle{} = cycle <- Repo.get(Appraisal.Cycle, id) do
+      {:ok, cycle}
+    else
+      _ -> {:error, "Siklus appraisal tidak ditemukan."}
+    end
   end
 
   ## Parsing parameter (tidak valid = pesan Bahasa Indonesia, bukan 500)

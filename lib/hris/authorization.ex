@@ -39,10 +39,13 @@ defmodule Hris.Authorization do
     {"salary_config.manage", "Kelola konfigurasi gaji", "Penggajian"},
     {"reports.export", "Unduh laporan (absensi, lembur, cuti, karyawan, Harian 21)", "Laporan"},
     {"reports.export_payroll", "Unduh laporan payroll (memuat gaji)", "Laporan"},
+    {"reports.export_appraisal", "Unduh laporan appraisal (memuat nilai)", "Laporan"},
     {"documents.view", "Lihat & unduh dokumen karyawan", "Dokumen"},
     {"documents.manage", "Upload/ganti/hapus dokumen karyawan", "Dokumen"},
     {"recruitment.view", "Lihat lowongan & pelamar", "Rekrutmen"},
-    {"recruitment.manage", "Kelola lowongan, pipeline, offer, konversi", "Rekrutmen"}
+    {"recruitment.manage", "Kelola lowongan, pipeline, offer, konversi", "Rekrutmen"},
+    {"appraisal.view", "Lihat siklus, peserta, dan hasil appraisal", "Appraisal"},
+    {"appraisal.manage", "Kelola template/siklus, kalibrasi, terbitkan appraisal", "Appraisal"}
   ]
 
   @permission_keys Enum.map(@permissions, &elem(&1, 0))

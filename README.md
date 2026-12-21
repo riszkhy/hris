@@ -712,3 +712,63 @@ interview. Service worker tidak meng-cache `/lowongan*`.
 Status: implementasi + test selesai lokal 21 Des 2026; push/deploy
 + verifikasi live (termasuk lamaran publik uji + CV terbuka untuk
 HR sebagai bukti IS3) menyusul oleh parent.
+
+## Sprint 15 — Appraisal/Kinerja (FR-13, disetujui Riszkhy 21 Des 2026)
+
+Siklus appraisal tahunan 1x/tahun (OI-29) untuk **semua karyawan
+aktif semua status** — Tetap, Kontrak, Harian, termasuk probation:
+HR membuka siklus dari template, peserta + penilai (atasan
+langsung) ter-snapshot, goals disusun/disetujui, penilaian diri →
+penilaian atasan → tinjauan HR → kalibrasi beralasan → hasil
+diterbitkan per peserta/massal. Template bawaan manufaktur
+ter-seed bootstrap idempoten (OI-30): 6 aspek kualitas 25%,
+produktivitas 25%, kedisiplinan 15%, K3/SOP 15%, kerja sama 10%,
+inisiatif 10%, skala 1-5 berlabel; satu template per siklus,
+aspek disalin ke siklus dan terkunci sesudah berjalan. Goals
+3-5 per peserta diajukan karyawan disetujui penilai (atau
+sebaliknya diakui karyawan), terkunci sesudah disetujui, HR
+membuka kembali beralasan, penetapan sepihak beralasan bila pihak
+diam; bobot goals 40% vs aspek 60% per siklus saat draf. Nilai
+diri tidak masuk nilai akhir; tanpa goals nilai akhir dari aspek
+saja berpenanda; kategori hasil dari nilai resmi (≥4,50 Teladan
+s.d. <1,50 Perlu perbaikan besar).
+
+Tanpa atasan/tanpa akun penilai dialihkan HR berpenanda; peserta
+tanpa akun tahap dirinya dilewati berpenanda (bisa diaktifkan
+kembali bila akun terhubung sebelum batas diri). Keluar di tengah
+siklus = tidak dinilai beralasan (bukan nol, alasan hanya HR).
+Penilai pengganti ditunjuk HR beralasan dari karyawan berakun
+(OI-34), akses penilai lama hilang seketika, tidak boleh menilai
+diri sendiri. Kalibrasi menetapkan nilai akhir resmi 1,00-5,00
+berkategori alasan + catatan yang terlihat karyawan sesudah
+terbit; nilai asli atasan + terhitung tetap tersimpan. Hasil
+terbit bisa dibuka kembali HR beralasan + notifikasi, karyawan
+memberi tanggapan tertulis, riwayat antar siklus tampil di
+Appraisal Saya, Appraisal Bawahan, dan detail karyawan HR.
+Rekomendasi tindak lanjut kategori tetap + teks (OI-35) dicatat
+saja — appraisal tidak mengubah gaji/status/kontrak otomatis dan
+tidak mendaftarkan pelatihan. 360 di luar scope.
+
+Permission baru `appraisal.view` + `appraisal.manage` +
+`reports.export_appraisal` (total **29**), bawaan HR + System
+Admin, migrasi menyisipkan ke role live pola Sprint 11/13/14;
+atasan/karyawan lewat hubungan karyawan. Privasi nilai setara
+gaji: satu fungsi otorisasi per peserta `Hris.Appraisal.access/2`
+(draf goals hanya penulis, draf diri hanya karyawan, nilai atasan
+tidak terlihat karyawan sebelum terbit, nilai akhir belum terbit
+hanya HR), nilai tidak masuk dashboard/export umum/email. UI HR
+`/hr/appraisal` + `/hr/appraisal/template` +
+`/hr/appraisal/:id` + detail peserta, `/appraisal-saya`,
+`/atasan/appraisal` + detail bawahan; menu sidebar sesuai
+hubungan karyawan, bottom nav mobile tetap 6 menu. Panel
+dashboard progres siklus gate `appraisal.view` tanpa nilai.
+Notifikasi kategori baru `appraisal` (siklus dibuka, goals,
+diri/atasan terkirim, hasil terbit/dibuka kembali, penilai
+diganti, pengingat batas H-7/H-1/lewat di worker Reminders),
+email tanpa nilai/komentar. Laporan appraisal hasil per peserta
++ distribusi kategori CSV/XLSX, PDF distribusi + ringkasan
+progres saja, permission `reports.export_appraisal` tersendiri,
+tanpa komentar/alasan/tanggapan, audit unduhan pola FR-09.
+Status: implementasi + test selesai lokal 21 Des 2026; push/
+deploy + verifikasi live menyusul oleh parent (siklus tahunan
+riil dibuka HR saat perusahaan siap, bukan uji deploy).

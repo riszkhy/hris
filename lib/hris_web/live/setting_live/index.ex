@@ -1225,6 +1225,9 @@ defmodule HrisWeb.SettingLive.Index do
   defp export_report_label("payroll_belum_ada_slip"), do: "Payroll (belum ada slip)"
   defp export_report_label("karyawan"), do: "Data karyawan"
   defp export_report_label("harian21"), do: "Harian 21 hari"
+  defp export_report_label("appraisal"), do: "Appraisal (hasil per peserta)"
+  defp export_report_label("appraisal_distribusi"), do: "Appraisal (distribusi kategori)"
+  defp export_report_label("appraisal_ringkasan"), do: "Appraisal (ringkasan progres)"
   defp export_report_label(other), do: other
 
   # Ringkasan filter unduhan terbaca manusia, bukan inspect map mentah.

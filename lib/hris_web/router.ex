@@ -120,6 +120,14 @@ defmodule HrisWeb.Router do
       # Interview Saya (FR-12 Sprint 14): login wajib; hanya interview
       # yang ditugaskan ke user login, ditegakkan relasi interviewer.
       live "/interview-saya", InterviewSayaLive, :index
+      # Appraisal Saya (FR-13 Sprint 15): login wajib, hanya peserta
+      # milik akun login, ditegakkan access/2 konteks.
+      live "/appraisal-saya", AppraisalSayaLive, :index
+      # Appraisal Bawahan (FR-13 Sprint 15): login wajib; hanya
+      # peserta yang dinilai user login + hasil terbit bawahan
+      # langsung, ditegakkan access/2 konteks.
+      live "/atasan/appraisal", Atasan.AppraisalLive.Index, :index
+      live "/atasan/appraisal/:participant_id", Atasan.AppraisalLive.Show, :show
       live "/users/ganti-password", UserLive.ChangePassword, :edit
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
@@ -294,6 +302,22 @@ defmodule HrisWeb.Router do
       live "/rekrutmen", RecruitmentLive.Index, :index
       live "/rekrutmen/:id", RecruitmentLive.Show, :show
       live "/rekrutmen/lamaran/:id", RecruitmentLive.ApplicationShow, :show
+    end
+
+    # Appraisal HR (FR-13 Sprint 15): appraisal.view atau
+    # appraisal.manage (manage mengimplikasikan baca); mutasi
+    # diperiksa manage di context. Nilai hanya di layar ini +
+    # laporan reports.export_appraisal.
+    live_session :require_appraisal_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, ["appraisal.view", "appraisal.manage"]}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/appraisal", AppraisalLive.Index, :index
+      live "/appraisal/template", AppraisalLive.Templates, :index
+      live "/appraisal/:id", AppraisalLive.Show, :show
+      live "/appraisal/:id/peserta/:participant_id", AppraisalLive.ParticipantShow, :show
     end
 
     live_session :require_employees_import,

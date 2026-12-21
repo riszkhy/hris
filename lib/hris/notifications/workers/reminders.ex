@@ -21,6 +21,9 @@ defmodule Hris.Notifications.Workers.Reminders do
     pemegang `daily21.view`.
   - Antrean approval (§7.5, OI-17): menunggu > 2×24 jam, maks 3
     kali per pengajuan (>2, >4, >6 hari), berhenti saat diputuskan.
+  - Appraisal (FR-13 Sprint 15): pengingat batas tahap H-7/H-1/
+    lewat ke pihak yang belum mengisi (lewat juga appraisal.view),
+    dedupe per peserta + tahap + jarak, tanpa nilai di email.
   - Email `tertunda_prasyarat` umur < 7 hari dijadwalkan ulang
     bila mailer kini terkonfigurasi.
   - Retensi tanggal 1: notifikasi sudah dibaca > 12 bulan dihapus;
@@ -81,6 +84,8 @@ defmodule Hris.Notifications.Workers.Reminders do
       "applicant_email_rescheduled" =>
         Hris.Recruitment.Workers.ApplicantEmail.reschedule_pending(now),
       "offers_expired" => Hris.Recruitment.expire_offers(today),
+      "appraisal_deadlines" =>
+        today |> Hris.Appraisal.send_deadline_reminders() |> stringify_counts(),
       "retention_deleted" => retention(today, now)
     }
 

@@ -30,8 +30,9 @@ defmodule Hris.Release do
   @doc """
   Bootstrap idempoten setiap boot (disetujui Riszkhy 16 Des 2026):
 
-  1. Seed 3 shift produksi (Pagi/Sore/Malam) — yang sudah ada
-     tidak diubah/diduplikat.
+  1. Seed 3 shift produksi (Pagi/Sore/Malam) + template appraisal
+     bawaan manufaktur (Sprint 15) — yang sudah ada tidak
+     diubah/diduplikat, suntingan HR tidak ditimpa.
   2. Akun System Admin pertama dari secret `BOOTSTRAP_HR_EMAIL` +
      `BOOTSTRAP_HR_PASSWORD` (dipasang Riszkhy sendiri di Fly,
      tidak pernah lewat chat): dibuat/dikonfirmasi/dinaikkan ke
@@ -50,6 +51,7 @@ defmodule Hris.Release do
         Ecto.Migrator.with_repo(repo, fn _repo ->
           Hris.Roles.seed_builtin!()
           Scheduling.seed_production_shifts!()
+          Hris.Appraisal.seed_default_template!()
           bootstrap_hr()
         end)
     end

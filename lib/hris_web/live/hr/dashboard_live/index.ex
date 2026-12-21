@@ -33,11 +33,20 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         Hris.Recruitment.dashboard_panel()
       end
 
+    # Panel appraisal (Sprint 15) hanya pemegang appraisal.view/
+    # manage dan hanya bila ada siklus berjalan/kalibrasi; progres
+    # hitungan saja, tanpa nilai di dashboard.
+    appraisal_panel =
+      if Hris.Appraisal.can_view?(user) do
+        Hris.Appraisal.dashboard_panel(summary.today)
+      end
+
     {:ok,
      socket
      |> assign(:summary, summary)
      |> assign(:documents_panel, documents_panel)
-     |> assign(:recruitment_panel, recruitment_panel)}
+     |> assign(:recruitment_panel, recruitment_panel)
+     |> assign(:appraisal_panel, appraisal_panel)}
   end
 
   @impl true
@@ -241,6 +250,44 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
               <span class="badge badge-warning">{@recruitment_panel.expired_offers}</span>
               offer lewat masa berlaku
             </.link>
+          </li>
+        </ul>
+      </section>
+      <section
+        :if={@appraisal_panel}
+        id="dashboard-appraisal"
+        class="rounded-box bg-base-200/60 p-4"
+      >
+        <h2 class="pb-2 font-semibold">
+          Appraisal — {@appraisal_panel.cycle.name}
+          <span class="badge badge-sm">{Hris.Appraisal.Cycle.status_label(
+            @appraisal_panel.cycle.status
+          )}</span>
+        </h2>
+        <ul class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <li>
+            <.link
+              navigate={~p"/hr/appraisal/#{@appraisal_panel.cycle.id}"}
+              class="flex min-h-11 items-center gap-2 hover:underline"
+            >
+              <span class="badge badge-primary">{@appraisal_panel.progress.total}</span> peserta
+            </.link>
+          </li>
+          <li class="flex min-h-11 items-center gap-2">
+            <span class="badge badge-info">{@appraisal_panel.progress.goals_approved}</span>
+            goals disetujui ({@appraisal_panel.progress.percent.(:goals_approved)}%)
+          </li>
+          <li class="flex min-h-11 items-center gap-2">
+            <span class="badge badge-info">{@appraisal_panel.progress.supervisor_done}</span>
+            penilaian atasan terkirim ({@appraisal_panel.progress.percent.(:supervisor_done)}%)
+          </li>
+          <li class="flex min-h-11 items-center gap-2">
+            <span class="badge badge-success">{@appraisal_panel.progress.published}</span>
+            hasil terbit ({@appraisal_panel.progress.percent.(:published)}%)
+          </li>
+          <li :if={@appraisal_panel.progress.overdue > 0} class="flex min-h-11 items-center gap-2">
+            <span class="badge badge-error">{@appraisal_panel.progress.overdue}</span>
+            peserta lewat batas tahap
           </li>
         </ul>
       </section>
