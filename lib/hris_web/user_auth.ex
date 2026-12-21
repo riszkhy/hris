@@ -235,11 +235,14 @@ defmodule HrisWeb.UserAuth do
   # RBAC Sprint 10: izin per halaman, ditegakkan server-side.
   # Pakai setelah :require_authenticated di live_session on_mount:
   #   {HrisWeb.UserAuth, {:require_permission, "employees.view"}}
+  # Daftar izin = salah satu cukup (Sprint 13: halaman dokumen HR
+  # untuk documents.view ATAU documents.manage, karena manage
+  # mengimplikasikan boleh membaca daftar yang ia kelola).
   def on_mount({:require_permission, permission}, _params, session, socket) do
     socket = mount_current_scope(socket, session)
     user = socket.assigns.current_scope && socket.assigns.current_scope.user
 
-    if user && Authorization.can?(user, permission) do
+    if user && Enum.any?(List.wrap(permission), &Authorization.can?(user, &1)) do
       {:cont, socket}
     else
       socket =

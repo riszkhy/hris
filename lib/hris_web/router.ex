@@ -97,6 +97,12 @@ defmodule HrisWeb.Router do
       live "/atasan/cuti", Atasan.LeaveLive.Index, :index
       # Notifikasi (FR-10 Sprint 12): login wajib, hanya milik sendiri.
       live "/notifikasi", NotificationLive.Index, :index
+      # Dokumen Saya (FR-11 Sprint 13): login wajib, hanya dokumen
+      # milik sendiri, tanpa upload (upload HR saja).
+      live "/dokumen-saya", DokumenSayaLive, :index
+      # Dokumen bawahan (FR-11 Sprint 13): login wajib; hanya
+      # kontrak + sertifikat bawahan langsung, murni baca (OI-19).
+      live "/atasan/dokumen", Atasan.DocumentLive.Index, :index
       live "/users/ganti-password", UserLive.ChangePassword, :edit
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
@@ -109,6 +115,9 @@ defmodule HrisWeb.Router do
     get "/absensi/selfie/:id", SelfieController, :show
     # Surat dokter cuti sakit: controller terautentikasi, HR/pemilik saja.
     get "/cuti/surat-dokter/:id", DoctorNoteController, :show
+    # Dokumen karyawan (FR-11 Sprint 13): controller terautentikasi,
+    # otorisasi per dokumen can_view?/2 (OI-19) + audit sebelum kirim.
+    get "/dokumen/:id", DocumentController, :show
   end
 
   ## Area modul HR (Sprint 10 RBAC): setiap halaman di live_session
@@ -237,6 +246,18 @@ defmodule HrisWeb.Router do
       ] do
       live "/penggajian", PayrollLive.Index, :index
       live "/penggajian/:id", PayrollLive.Show, :show
+    end
+
+    # Dokumen karyawan per karyawan (FR-11 Sprint 13): documents.view
+    # atau documents.manage (manage mengimplikasikan baca); pemegang
+    # izin dokumen tanpa employees.view tetap bisa membuka langsung.
+    live_session :require_documents_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, ["documents.view", "documents.manage"]}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/karyawan/:id/dokumen", EmployeeDocumentLive.Index, :index
     end
 
     live_session :require_employees_import,

@@ -558,14 +558,24 @@ defmodule Hris.NotificationsTest do
   end
 
   describe "document_expiring P4" do
-    test "tipe + template siap, tanpa pemicu" do
+    test "tipe + template per dokumen (pemicu Sprint 13 di worker Reminders)" do
       employee = employee_fixture(%{name: "Dokumen Uji"})
 
+      document = %Hris.Documents.EmployeeDocument{
+        id: 42,
+        kind: "sertifikat",
+        title: "K3",
+        expires_on: ~D[2027-01-20]
+      }
+
       template =
-        Hris.Notifications.Templates.document_expiring(employee, "KTP", ~D[2027-01-20], 30)
+        Hris.Notifications.Templates.document_expiring(employee, document, 30, "/dokumen-saya")
 
       assert template.event_type == "document_expiring"
       assert template.category == "pengingat"
+      assert template.path == "/dokumen-saya"
+      assert template.dedupe_key == "document_expiring:42:2027-01-20"
+      assert template.body =~ "Sertifikat — K3"
       assert "document_expiring" in Notifications.event_types()
     end
   end

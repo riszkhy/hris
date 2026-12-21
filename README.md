@@ -569,3 +569,59 @@ approval > 2×24 jam maks 3 kali, email tertunda, retensi
 notifikasi sudah dibaca > 12 bulan (tanggal 1). Perubahan bisnis
 + notifikasi + delivery + enqueue email satu transaksi, broadcast
 sesudah commit.
+
+## Sprint 13 — Dokumen karyawan (FR-11, disetujui Riszkhy 21 Des 2026)
+
+Arsip dokumen resmi per karyawan: jenis tetap di kode
+KTP/KK/ijazah/kontrak/sertifikat/lainnya (`lainnya` wajib judul),
+wajib per status KTP+KK semua, ijazah Tetap+Kontrak, kontrak wajib
+Kontrak (OI-18; kelengkapan hanya sinyal bantu HR, dokumen berlaku
+yang kedaluwarsa tetap terhitung ada). **Upload/ganti/hapus hanya
+HR** (`documents.manage`), karyawan melihat dokumennya sendiri di
+`/dokumen-saya` tanpa upload mandiri. Permission baru
+`documents.view` + `documents.manage` (total 24), bawaan HR +
+System Admin, migrasi menyisipkan ke role live (pola Sprint 11);
+`documents.manage` mengimplikasikan boleh membaca.
+
+Akses per dokumen satu fungsi `Hris.Documents.can_view?/2`
+(OI-19): pemegang `documents.view`/`documents.manage` semua jenis,
+pemilik dokumennya sendiri, atasan langsung hanya kontrak +
+sertifikat bawahannya (`/atasan/dokumen`, murni baca), KTP/KK/
+ijazah/lainnya HR + pemilik saja, URL langsung pihak tak berhak
+403. Berkas di object storage private yang sama dengan
+selfie/surat dokter (IS3 pola `R2_*`, kunci acak
+`employee-documents/...`), hanya lewat controller terautentikasi
+`GET /dokumen/:id` (inline / `?unduh=1` attachment nama asli
+bersih, `cache-control: private, no-store`, `nosniff`), tidak ada
+URL publik/presigned. Format jpg/png/webp/pdf maks **10 MB**
+(OI-22) divalidasi server berlapis termasuk magic bytes.
+**Upload diblokir di produksi** bila storage belum S3
+terkonfigurasi (+ banner di halaman dokumen HR/Dokumen Saya);
+dev/test lokal tetap jalan.
+
+Versi: ganti membuat baris baru satu seri (`series_id`/`version`/
+`is_current`, partial unique satu current per seri), versi lama
+tetap bisa dibuka pihak berhak dan ditandai bukan berlaku;
+menghapus versi current tidak menghidupkan versi lama. Hapus
+manual hanya `documents.manage` dengan alasan wajib (OI-21):
+tombstone metadata + objek storage dihapus, **tidak ada hapus
+otomatis**, dokumen karyawan nonaktif tetap tersimpan; karyawan
+berdokumen tidak bisa dihapus permanen (FK `restrict`,
+nonaktifkan saja). Setiap lihat/unduh/upload/ganti/hapus tercatat
+`document_access_logs` sebelum berkas dikirim dan tampil di
+Setting → Audit → "Akses Dokumen".
+
+UI: HR `/hr/karyawan/:id/dokumen` (daftar per jenis/seri,
+kelengkapan, upload/ganti/hapus, tautan + badge kelengkapan di
+detail karyawan), Dokumen Saya (menu sidebar "Saya" + tautan
+Profil Saya; navigasi bawah HP tetap 6 menu), Dokumen Bawahan
+atasan, panel dashboard HR "Dokumen Karyawan" (kedaluwarsa ≤30
+hari + belum lengkap, hanya `documents.view`). Pengingat
+kedaluwarsa P4 di worker harian yang sama: dokumen berlaku
+karyawan aktif kedaluwarsa hari ini..+30 hari → pemegang
+`documents.view` + atasan langsung khusus kontrak/sertifikat +
+pemilik, sekali per dokumen per tanggal kedaluwarsa (dedupe
+`document_expiring:{document_id}:{expires_on}`), email mengikuti
+aturan Sprint 12. Kontrak dokumen dan `employees.contract_until`
+tetap dua sumber terpisah (P3 membaca `contract_until`, P4
+membaca dokumen; tidak disinkronkan otomatis).

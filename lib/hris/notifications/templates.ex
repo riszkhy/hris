@@ -60,22 +60,26 @@ defmodule Hris.Notifications.Templates do
   end
 
   @doc """
-  Template peristiwa dokumen kedaluwarsa (P4): tipe + template
-  disiapkan Sprint 12, pemicunya Sprint 13 (FR-11). Tidak ada cron
-  yang menembakkannya di sprint ini.
+  Template peristiwa dokumen kedaluwarsa (P4, FR-11 Sprint 13):
+  tipe + template disiapkan Sprint 12, pemicunya worker pengingat
+  harian Sprint 13. `dedupe_key` per dokumen + tanggal kedaluwarsa
+  (dua sertifikat sejenis tidak saling menelan), `path` per
+  penerima (HR halaman dokumen, atasan `/atasan/dokumen`, pemilik
+  `/dokumen-saya`). Tanpa nama berkas, tanpa isi dokumen.
   """
-  def document_expiring(employee, document_label, expires_on, days_left) do
+  def document_expiring(employee, document, days_left, path) do
     %{
       event_type: "document_expiring",
       category: "pengingat",
       title: "Dokumen karyawan mau kedaluwarsa",
       body:
-        "Dokumen #{document_label} #{employee.name} (#{employee.employee_code}) " <>
-          "kedaluwarsa #{format_date(expires_on)} (#{days_left} hari lagi).",
-      path: "/hr/karyawan/#{employee.id}",
-      entity_type: "employee",
-      entity_id: employee.id,
-      dedupe_key: "document_expiring:#{employee.id}:#{document_label}:#{expires_on}"
+        "Dokumen #{Hris.Documents.document_label(document)} #{employee.name} " <>
+          "(#{employee.employee_code}) kedaluwarsa " <>
+          "#{format_date(document.expires_on)} (#{days_left} hari lagi).",
+      path: path,
+      entity_type: "employee_document",
+      entity_id: document.id,
+      dedupe_key: "document_expiring:#{document.id}:#{document.expires_on}"
     }
   end
 end

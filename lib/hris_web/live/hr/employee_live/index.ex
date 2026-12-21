@@ -50,16 +50,29 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
     employee = Employees.get_employee!(id)
 
     if Hris.Authorization.can?(socket.assigns.current_scope.user, "employees.delete") do
-      {:ok, _} = Employees.delete_employee(employee)
+      case Employees.delete_employee(employee) do
+        {:ok, _} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "Karyawan #{employee.name} dihapus.")
+           |> assign(
+             :employee_list,
+             Enum.reject(socket.assigns.employee_list, &(&1.id == employee.id))
+           )
+           |> stream_delete(:employees, employee)}
 
-      {:noreply,
-       socket
-       |> put_flash(:info, "Karyawan #{employee.name} dihapus.")
-       |> assign(
-         :employee_list,
-         Enum.reject(socket.assigns.employee_list, &(&1.id == employee.id))
-       )
-       |> stream_delete(:employees, employee)}
+        {:error, :has_documents} ->
+          {:noreply,
+           put_flash(
+             socket,
+             :error,
+             "Karyawan #{employee.name} punya arsip dokumen, jadi tidak bisa dihapus " <>
+               "permanen. Nonaktifkan karyawan saja; dokumennya tetap tersimpan."
+           )}
+
+        {:error, _changeset} ->
+          {:noreply, put_flash(socket, :error, "Menghapus karyawan gagal, coba lagi.")}
+      end
     else
       {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin menghapus karyawan.")}
     end

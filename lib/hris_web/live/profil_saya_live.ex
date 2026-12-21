@@ -87,6 +87,16 @@ defmodule HrisWeb.ProfilSayaLive do
           <dd id="profile-contract">{format_date(@employee.contract_until)}</dd>
         </div>
       </dl>
+
+      <p :if={@employee} class="mt-4">
+        <.link
+          navigate={~p"/dokumen-saya"}
+          id="profile-documents-link"
+          class="btn btn-primary btn-soft min-h-11"
+        >
+          Dokumen Saya
+        </.link>
+      </p>
     </Layouts.app>
     """
   end

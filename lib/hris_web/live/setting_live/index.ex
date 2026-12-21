@@ -45,6 +45,8 @@ defmodule HrisWeb.SettingLive.Index do
     # Audit email notifikasi Sprint 12 (FR-10): hitungan tertunda/
     # gagal 30 hari + 20 pengiriman terakhir.
     |> assign(:email_audit, Hris.Notifications.email_delivery_audit(20))
+    # Audit akses dokumen karyawan Sprint 13 (FR-11), 100 terakhir.
+    |> assign(:document_logs, Hris.Documents.list_access_logs(100))
     |> assign(:permissions, Authorization.permissions())
   end
 
@@ -1040,6 +1042,88 @@ defmodule HrisWeb.SettingLive.Index do
         class="mt-2 text-xs leading-5 text-base-content/60"
       >
         Belum ada pengiriman email notifikasi tercatat.
+      </p>
+
+      <h2 class="mt-8 text-lg font-semibold leading-7">Akses Dokumen</h2>
+      <p class="mt-1 text-xs leading-5 text-base-content/60">
+        Setiap lihat/unduh/upload/ganti/hapus dokumen karyawan tercatat
+        sebelum berkas dikirim: waktu, pelaku, aksi, karyawan, jenis.
+        Tanpa isi berkas dan tanpa nama berkas asli.
+      </p>
+
+      <%!-- HP: kartu ringkas per akses dokumen --%>
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={log <- @document_logs}
+          id={"document-log-mobile-#{log.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <p class="flex flex-wrap items-center gap-2">
+            <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+              {Hris.Documents.AccessLog.action_label(log.action)} · {Hris.Documents.kind_label(
+                log.kind
+              )}
+            </span>
+            <span class="text-xs leading-5 text-base-content/60">
+              {Hris.Attendance.format_jakarta_datetime(log.inserted_at)} WIB
+            </span>
+          </p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Pelaku</dt>
+              <dd class="break-all">{export_actor_email(log)}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Karyawan</dt>
+              <dd>{log.employee_name} ({log.employee_code})</dd>
+            </div>
+            <div :if={log.reason} class="flex gap-2">
+              <dt class="text-base-content/60">Alasan</dt>
+              <dd class="break-words">{log.reason}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+
+      <div class="hidden overflow-x-auto md:block">
+        <table class="table" id="document-logs-table">
+          <thead>
+            <tr>
+              <th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Waktu (WIB)
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Pelaku
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Aksi
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Karyawan
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Jenis
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Alasan
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={log <- @document_logs} class="align-top" id={"document-log-#{log.id}"}>
+              <td class="whitespace-nowrap">
+                {Hris.Attendance.format_jakarta_datetime(log.inserted_at)}
+              </td>
+              <td class="break-all">{export_actor_email(log)}</td>
+              <td>{Hris.Documents.AccessLog.action_label(log.action)}</td>
+              <td>{log.employee_name} ({log.employee_code})</td>
+              <td>{Hris.Documents.kind_label(log.kind)}</td>
+              <td class="max-w-xs break-words text-xs">{log.reason || "-"}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p
+        :if={@document_logs == []}
+        id="document-logs-empty"
+        class="mt-2 text-xs leading-5 text-base-content/60"
+      >
+        Belum ada akses dokumen tercatat.
       </p>
     </section>
     """

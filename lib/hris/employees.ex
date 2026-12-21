@@ -130,7 +130,20 @@ defmodule Hris.Employees do
     employee |> Employee.changeset(attrs) |> Repo.update()
   end
 
-  def delete_employee(%Employee{} = employee), do: Repo.delete(employee)
+  @doc """
+  Hapus karyawan permanen. Karyawan yang punya dokumen (FR-11
+  Sprint 13, FK `restrict`) ditolak dengan `{:error, :has_documents}`
+  — jalan resminya nonaktifkan karyawan, arsip dokumen dipertahankan.
+  """
+  def delete_employee(%Employee{} = employee) do
+    if Repo.exists?(
+         from d in Hris.Documents.EmployeeDocument, where: d.employee_id == ^employee.id
+       ) do
+      {:error, :has_documents}
+    else
+      Repo.delete(employee)
+    end
+  end
 
   def change_employee(%Employee{} = employee, attrs \\ %{}) do
     Employee.changeset(employee, attrs)

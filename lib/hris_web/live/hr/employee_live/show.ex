@@ -7,11 +7,22 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
   @impl true
   def mount(%{"id" => id}, _session, socket) do
     employee = Employees.get_employee!(id)
+    user = socket.assigns.current_scope.user
+
+    # Tautan + badge dokumen hanya pemegang izin dokumen (Sprint 13).
+    can_documents =
+      Hris.Authorization.can?(user, "documents.view") or
+        Hris.Authorization.can?(user, "documents.manage")
 
     {:ok,
      socket
      |> assign(:page_title, employee.name)
-     |> assign(:employee, employee)}
+     |> assign(:employee, employee)
+     |> assign(:can_documents, can_documents)
+     |> assign(
+       :document_completeness,
+       if(can_documents, do: Hris.Documents.completeness(employee))
+     )}
   end
 
   defp fmt_date(nil), do: "—"
@@ -30,6 +41,14 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
           </span>
         </:subtitle>
         <:actions>
+          <.link
+            :if={@can_documents}
+            navigate={~p"/hr/karyawan/#{@employee.id}/dokumen"}
+            id="employee-documents-link"
+            class="btn btn-primary btn-soft min-h-11"
+          >
+            Dokumen
+          </.link>
           <.link navigate={~p"/hr/karyawan/#{@employee}/edit"} class="btn btn-primary">
             Edit
           </.link>
@@ -54,6 +73,18 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
         </:item>
         <:item title="Akun login">{(@employee.user && @employee.user.email) || "—"}</:item>
         <:item title="Aktif">{if @employee.active, do: "Ya", else: "Tidak"}</:item>
+        <:item :if={@can_documents} title="Dokumen wajib">
+          <span id="employee-documents-completeness">
+            {length(@document_completeness.fulfilled)}/{length(@document_completeness.required)} terpenuhi
+            <span :if={@document_completeness.missing != []}>
+              , kurang {Enum.map_join(
+                @document_completeness.missing,
+                ", ",
+                &Hris.Documents.kind_label/1
+              )}
+            </span>
+          </span>
+        </:item>
       </.list>
     </Layouts.app>
     """

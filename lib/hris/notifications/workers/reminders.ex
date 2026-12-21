@@ -8,6 +8,12 @@ defmodule Hris.Notifications.Workers.Reminders do
     `probation_until` dalam rentang hari ini..+30 hari -> HR (role
     `hr`/`system_admin`, tautan halaman karyawan) + atasan langsung
     terkini (tautan `/notifikasi`, tanpa halaman karyawan).
+  - Dokumen kedaluwarsa (P4, FR-11 Sprint 13): dokumen berlaku
+    karyawan aktif kedaluwarsa hari ini..+30 hari -> pemegang
+    `documents.view` (tautan halaman dokumen karyawan), atasan
+    langsung hanya kontrak/sertifikat (tautan `/atasan/dokumen`,
+    OI-19), dan pemilik dokumen (tautan `/dokumen-saya`). Sekali
+    per dokumen per tanggal kedaluwarsa (dedupe key).
   - Carryover (P5): jarak tepat 30 dan 7 hari sebelum hangus ->
     karyawan pemilik saldo > 0 + satu ringkasan HR per jarak.
     Query saldo baca-saja, tidak membuat baris saldo.
@@ -67,6 +73,7 @@ defmodule Hris.Notifications.Workers.Reminders do
       "today" => Date.to_iso8601(today),
       "contract" => contract_reminders(today),
       "probation" => probation_reminders(today),
+      "documents" => document_reminders(today),
       "carryover" => carryover_reminders(today),
       "daily21" => daily21_reminders(today),
       "queue" => queue_reminders(now),
@@ -191,6 +198,74 @@ defmodule Hris.Notifications.Workers.Reminders do
 
   defp department_suffix(%Employee{department: %{name: name}}), do: ", #{name}"
   defp department_suffix(_employee), do: ""
+
+  ## Dokumen kedaluwarsa (P4, FR-11 Sprint 13)
+
+  # Penerima disetujui Riszkhy 21 Des 2026: pemegang documents.view
+  # + atasan langsung hanya kontrak/sertifikat (OI-19) + pemilik.
+  # Tanpa akun aktif dilewati terhitung, pola langkah lain.
+  defp document_reminders(today) do
+    today
+    |> Hris.Documents.expiring(30)
+    |> Enum.flat_map(fn document ->
+      employee = document.employee
+      days_left = Date.diff(document.expires_on, today)
+
+      hr_result =
+        Events.notify_permission_holders(
+          "documents.view",
+          Templates.document_expiring(
+            employee,
+            document,
+            days_left,
+            "/hr/karyawan/#{employee.id}/dokumen"
+          )
+        )
+
+      supervisor_result =
+        if document.kind in Hris.Documents.supervisor_visible_kinds() do
+          case Notifications.active_user_id_for_employee(employee.supervisor_id) do
+            nil ->
+              if employee.supervisor_id do
+                %{
+                  created: 0,
+                  skipped_duplicate: 0,
+                  skipped_inactive: 0,
+                  skipped_without_account: 1
+                }
+              else
+                %{
+                  created: 0,
+                  skipped_duplicate: 0,
+                  skipped_inactive: 0,
+                  skipped_without_account: 0
+                }
+              end
+
+            supervisor_user_id ->
+              {:ok, result} =
+                Notifications.notify(
+                  [supervisor_user_id],
+                  Templates.document_expiring(employee, document, days_left, "/atasan/dokumen")
+                )
+
+              Map.put(result, :skipped_without_account, 0)
+          end
+        else
+          %{created: 0, skipped_duplicate: 0, skipped_inactive: 0, skipped_without_account: 0}
+        end
+
+      {:ok, owner_result} =
+        Notifications.notify_employee(
+          employee.id,
+          Templates.document_expiring(employee, document, days_left, "/dokumen-saya")
+        )
+
+      [hr_result, supervisor_result, owner_result]
+    end)
+    |> Notifications.merge_results()
+    |> stringify_counts()
+  end
 
   ## Carryover (P5)
 

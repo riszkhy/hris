@@ -8,10 +8,28 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
   use HrisWeb, :live_view
 
   alias Hris.Dashboard
+  alias Hris.Documents
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, :summary, Dashboard.summary())}
+    summary = Dashboard.summary()
+    user = socket.assigns.current_scope.user
+
+    # Panel dokumen (Sprint 13) hanya pemegang documents.view:
+    # dashboard berizin dashboard.view, panel tidak membocorkan
+    # nama karyawan ke pemegang dashboard tanpa izin dokumen.
+    documents_panel =
+      if Hris.Authorization.can?(user, "documents.view") do
+        %{
+          expiring: Documents.expiring(summary.today, 30),
+          incomplete: Documents.incomplete_employees()
+        }
+      end
+
+    {:ok,
+     socket
+     |> assign(:summary, summary)
+     |> assign(:documents_panel, documents_panel)}
   end
 
   @impl true
@@ -107,6 +125,72 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
           </.link>
         </section>
       </div>
+
+      <section
+        :if={@documents_panel}
+        id="dashboard-dokumen"
+        class="rounded-box bg-base-200/60 p-4"
+      >
+        <h2 class="pb-2 font-semibold">Dokumen Karyawan</h2>
+        <div class="grid gap-4 lg:grid-cols-2">
+          <div>
+            <h3 class="text-sm font-medium">
+              Mau kedaluwarsa ≤30 hari
+              <span class="badge badge-warning">{length(@documents_panel.expiring)}</span>
+            </h3>
+            <p
+              :if={@documents_panel.expiring == []}
+              id="dashboard-dokumen-kedaluwarsa-kosong"
+              class="mt-1 text-sm"
+            >
+              Tidak ada dokumen kedaluwarsa dalam 30 hari.
+            </p>
+            <ul class="mt-1 space-y-1 text-sm">
+              <li :for={document <- Enum.take(@documents_panel.expiring, 5)}>
+                <.link
+                  navigate={~p"/hr/karyawan/#{document.employee_id}/dokumen"}
+                  class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+                >
+                  <span class="font-medium">{document.employee.name}</span>
+                  <span>{Documents.document_label(document)}</span>
+                  <span class="badge badge-warning h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+                    {Calendar.strftime(document.expires_on, "%d/%m/%Y")} · {Date.diff(
+                      document.expires_on,
+                      @summary.today
+                    )} hari lagi
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h3 class="text-sm font-medium">
+              Dokumen wajib belum lengkap
+              <span class="badge badge-warning">{length(@documents_panel.incomplete)}</span>
+            </h3>
+            <p
+              :if={@documents_panel.incomplete == []}
+              id="dashboard-dokumen-lengkap"
+              class="mt-1 text-sm"
+            >
+              Semua dokumen wajib lengkap.
+            </p>
+            <ul class="mt-1 space-y-1 text-sm">
+              <li :for={entry <- Enum.take(@documents_panel.incomplete, 5)}>
+                <.link
+                  navigate={~p"/hr/karyawan/#{entry.employee.id}/dokumen"}
+                  class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+                >
+                  <span class="font-medium">{entry.employee.name}</span>
+                  <span>
+                    kurang {Enum.map_join(entry.missing, ", ", &Documents.kind_label/1)}
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
     </Layouts.app>
     """
   end

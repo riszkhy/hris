@@ -42,7 +42,8 @@ defmodule HrisWeb.Layouts do
 
   @atasan_menus [
     {"/atasan/lembur", "Lembur Bawahan", "hero-bolt"},
-    {"/atasan/cuti", "Cuti Bawahan", "hero-sun"}
+    {"/atasan/cuti", "Cuti Bawahan", "hero-sun"},
+    {"/atasan/dokumen", "Dokumen Bawahan", "hero-folder-open"}
   ]
 
   @doc """
@@ -310,8 +311,13 @@ defmodule HrisWeb.Layouts do
   end
 
   defp employee_sidebar_menus do
+    # Navigasi bawah HP tetap 6 menu FR-08; Lembur Saya + Dokumen
+    # Saya (Sprint 13) hanya sidebar desktop, pola yang sama.
     Enum.map(@employee_menus, fn {path, label, icon} -> {path, label <> " Saya", icon} end) ++
-      [{"/lembur-saya", "Lembur Saya", "hero-bolt"}]
+      [
+        {"/lembur-saya", "Lembur Saya", "hero-bolt"},
+        {"/dokumen-saya", "Dokumen Saya", "hero-folder-open"}
+      ]
   end
 
   defp visible_module_menus(nil), do: []
