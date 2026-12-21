@@ -1,0 +1,130 @@
+<.public_shell flash={@flash}>
+  <h1 class="text-2xl font-bold sm:text-3xl">Lamar — {@opening.title}</h1>
+  <p class="mt-1 text-sm text-base-content/70">
+    Isi data di bawah dan unggah CV. Tanpa akun, tanpa kata sandi.
+  </p>
+
+  <div
+    :if={@errors != []}
+    id="public-application-errors"
+    class="alert alert-error mt-4"
+    role="alert"
+  >
+    <ul class="list-disc ps-5">
+      <li :for={error <- @errors}>{error}</li>
+    </ul>
+  </div>
+
+  <p
+    :if={@storage_blocked}
+    id="public-storage-blocked"
+    class="alert alert-warning mt-4"
+    role="alert"
+  >
+    Lamaran online sedang tidak tersedia, silakan hubungi HR.
+  </p>
+
+  <.form
+    :let={_f}
+    for={%{}}
+    as={:application}
+    action={~p"/lowongan/#{@opening.id}/lamar"}
+    method="post"
+    multipart
+    id="public-application-form"
+    class="mt-6 space-y-4 rounded-box bg-base-100 p-5 ring-1 ring-base-300/60 sm:p-6"
+  >
+    <input type="hidden" name="application[form_token]" value={@form_token} />
+
+    <%!-- Honeypot: tersembunyi dari manusia (termasuk pembaca layar), bot sederhana mengisinya --%>
+    <div class="absolute -left-[9999px] top-auto h-px w-px overflow-hidden" aria-hidden="true">
+      <label>
+        Website <input type="text" name="application[website]" tabindex="-1" autocomplete="off" />
+      </label>
+    </div>
+
+    <div>
+      <label for="application-name" class="label"><span>Nama lengkap</span></label>
+      <input
+        id="application-name"
+        type="text"
+        name="application[name]"
+        value={@params["name"]}
+        required
+        maxlength="100"
+        autocomplete="name"
+        class="input w-full"
+      />
+    </div>
+
+    <div>
+      <label for="application-email" class="label"><span>Email</span></label>
+      <input
+        id="application-email"
+        type="email"
+        name="application[email]"
+        value={@params["email"]}
+        required
+        maxlength="160"
+        autocomplete="email"
+        class="input w-full"
+      />
+    </div>
+
+    <div>
+      <label for="application-phone" class="label"><span>Telepon / WhatsApp</span></label>
+      <input
+        id="application-phone"
+        type="tel"
+        name="application[phone]"
+        value={@params["phone"]}
+        required
+        maxlength="20"
+        autocomplete="tel"
+        placeholder="08xxxxxxxxxx"
+        class="input w-full"
+      />
+    </div>
+
+    <div>
+      <label for="application-cover-note" class="label">
+        <span>Surat lamaran singkat (opsional)</span>
+      </label>
+      <textarea
+        id="application-cover-note"
+        name="application[cover_note]"
+        maxlength="2000"
+        rows="4"
+        class="textarea w-full"
+      >{@params["cover_note"]}</textarea>
+    </div>
+
+    <div>
+      <label for="application-cv" class="label"><span>CV (PDF/JPG/PNG/WebP, maks 10 MB)</span></label>
+      <input
+        id="application-cv"
+        type="file"
+        name="application[cv]"
+        accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+        required
+        class="file-input w-full"
+      />
+    </div>
+
+    <label class="flex min-h-11 cursor-pointer items-start gap-3 text-sm leading-6">
+      <input
+        id="application-consent"
+        type="checkbox"
+        name="application[consent]"
+        value="true"
+        required
+        class="checkbox mt-1"
+      />
+      <span>{@consent_text}</span>
+    </label>
+
+    <button type="submit" id="public-application-submit" class="btn btn-primary min-h-11 w-full">
+      Kirim Lamaran
+    </button>
+  </.form>
+</.public_shell>

@@ -26,10 +26,18 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         }
       end
 
+    # Panel rekrutmen (Sprint 14) hanya pemegang recruitment.view
+    # atau recruitment.manage.
+    recruitment_panel =
+      if Hris.Recruitment.can_view?(user) or Hris.Recruitment.can_manage?(user) do
+        Hris.Recruitment.dashboard_panel()
+      end
+
     {:ok,
      socket
      |> assign(:summary, summary)
-     |> assign(:documents_panel, documents_panel)}
+     |> assign(:documents_panel, documents_panel)
+     |> assign(:recruitment_panel, recruitment_panel)}
   end
 
   @impl true
@@ -190,6 +198,51 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
             </ul>
           </div>
         </div>
+      </section>
+      <section
+        :if={@recruitment_panel}
+        id="dashboard-rekrutmen"
+        class="rounded-box bg-base-200/60 p-4"
+      >
+        <h2 class="pb-2 font-semibold">Rekrutmen</h2>
+        <ul class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <li>
+            <.link
+              navigate={~p"/hr/rekrutmen"}
+              class="flex min-h-11 items-center gap-2 hover:underline"
+            >
+              <span class="badge badge-primary">{@recruitment_panel.open_openings}</span>
+              lowongan dibuka
+            </.link>
+          </li>
+          <li>
+            <.link
+              navigate={~p"/hr/rekrutmen"}
+              class="flex min-h-11 items-center gap-2 hover:underline"
+            >
+              <span class="badge badge-warning">{@recruitment_panel.stale_lamar}</span>
+              lamaran tahap Lamar &gt;7 hari
+            </.link>
+          </li>
+          <li>
+            <.link
+              navigate={~p"/hr/rekrutmen"}
+              class="flex min-h-11 items-center gap-2 hover:underline"
+            >
+              <span class="badge badge-warning">{@recruitment_panel.overdue_interviews}</span>
+              interview lewat jadwal tanpa catatan
+            </.link>
+          </li>
+          <li>
+            <.link
+              navigate={~p"/hr/rekrutmen"}
+              class="flex min-h-11 items-center gap-2 hover:underline"
+            >
+              <span class="badge badge-warning">{@recruitment_panel.expired_offers}</span>
+              offer lewat masa berlaku
+            </.link>
+          </li>
+        </ul>
       </section>
     </Layouts.app>
     """

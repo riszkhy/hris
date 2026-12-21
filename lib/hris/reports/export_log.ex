@@ -9,7 +9,7 @@ defmodule Hris.Reports.ExportLog do
   import Ecto.Changeset
 
   @reports ~w(absensi lembur lembur_ringkasan cuti cuti_saldo payroll
-              payroll_belum_ada_slip karyawan harian21)
+              payroll_belum_ada_slip karyawan harian21 rekrutmen)
   @formats ~w(csv xlsx pdf)
 
   schema "report_export_logs" do

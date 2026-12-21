@@ -136,6 +136,52 @@ defmodule Hris.RateLimiterTest do
     end
   end
 
+  describe "lamaran publik (Sprint 14)" do
+    test "IP+lowongan 3/jam, percobaan terblokir tidak dicatat" do
+      for n <- 1..3 do
+        assert :ok =
+                 RateLimiter.check_and_record_application(@ip, "a#{n}@contoh.id", 1, now: @t0)
+      end
+
+      assert {:error, retry} =
+               RateLimiter.check_and_record_application(@ip, "a4@contoh.id", 1, now: @t0)
+
+      assert retry in 1..3_600
+
+      # Lowongan lain dari IP sama masih boleh (batas IP total 5).
+      assert :ok = RateLimiter.check_and_record_application(@ip, "b@contoh.id", 2, now: @t0)
+      assert :ok = RateLimiter.check_and_record_application(@ip, "c@contoh.id", 3, now: @t0)
+
+      # IP total 5/jam tercapai.
+      assert {:error, _} =
+               RateLimiter.check_and_record_application(@ip, "d@contoh.id", 4, now: @t0)
+
+      # Sesudah sejam lewat bersih lagi.
+      assert :ok =
+               RateLimiter.check_and_record_application(@ip, "a5@contoh.id", 1, now: @t0 + 3_601)
+    end
+
+    test "email 3/hari lintas IP" do
+      assert :ok = RateLimiter.check_and_record_application(@ip, "sama@contoh.id", 1, now: @t0)
+      assert :ok = RateLimiter.check_and_record_application(@ip2, "SAMA@contoh.id", 2, now: @t0)
+
+      assert :ok =
+               RateLimiter.check_and_record_application("203.0.113.12", "sama@contoh.id", 3,
+                 now: @t0
+               )
+
+      assert {:error, _} =
+               RateLimiter.check_and_record_application("203.0.113.13", "sama@contoh.id", 4,
+                 now: @t0
+               )
+
+      assert :ok =
+               RateLimiter.check_and_record_application(@ip, "sama@contoh.id", 1,
+                 now: @t0 + 86_401
+               )
+    end
+  end
+
   test "nonaktif: semua lolos" do
     Application.put_env(:hris, RateLimiter, enabled: false)
     fail_login(@ip, @email, @t0, 30)

@@ -37,7 +37,9 @@ defmodule HrisWeb.Layouts do
     {"/hr/lembur", "Lembur", "hero-bolt", "overtime.view"},
     {"/hr/harian-21", "Harian 21", "hero-exclamation-triangle", "daily21.view"},
     {"/hr/cuti", "Cuti", "hero-sun", "leave.view"},
-    {"/hr/penggajian", "Penggajian", "hero-banknotes", "payroll.view"}
+    {"/hr/penggajian", "Penggajian", "hero-banknotes", "payroll.view"},
+    # Rekrutmen (Sprint 14): view atau manage (manage implisit baca).
+    {"/hr/rekrutmen", "Rekrutmen", "hero-user-plus", ["recruitment.view", "recruitment.manage"]}
   ]
 
   @atasan_menus [
@@ -316,7 +318,10 @@ defmodule HrisWeb.Layouts do
     Enum.map(@employee_menus, fn {path, label, icon} -> {path, label <> " Saya", icon} end) ++
       [
         {"/lembur-saya", "Lembur Saya", "hero-bolt"},
-        {"/dokumen-saya", "Dokumen Saya", "hero-folder-open"}
+        {"/dokumen-saya", "Dokumen Saya", "hero-folder-open"},
+        # Interview Saya (Sprint 14): sidebar desktop saja, navigasi
+        # bawah HP tetap 6 menu.
+        {"/interview-saya", "Interview Saya", "hero-chat-bubble-left-right"}
       ]
   end
 
@@ -324,9 +329,17 @@ defmodule HrisWeb.Layouts do
 
   defp visible_module_menus(user) do
     for {path, label, icon, permission} <- @module_menus,
-        Hris.Authorization.can?(user, permission),
+        menu_permission?(user, permission),
         do: {path, label, icon}
   end
+
+  # Izin menu boleh satu string atau daftar (salah satu cukup),
+  # mis. Rekrutmen view/manage.
+  defp menu_permission?(user, permissions) when is_list(permissions) do
+    Enum.any?(permissions, &Hris.Authorization.can?(user, &1))
+  end
+
+  defp menu_permission?(user, permission), do: Hris.Authorization.can?(user, permission)
 
   defp show_atasan_menus?(user) do
     Hris.Authorization.system_admin?(user) ||

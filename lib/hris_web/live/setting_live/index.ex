@@ -47,6 +47,7 @@ defmodule HrisWeb.SettingLive.Index do
     |> assign(:email_audit, Hris.Notifications.email_delivery_audit(20))
     # Audit akses dokumen karyawan Sprint 13 (FR-11), 100 terakhir.
     |> assign(:document_logs, Hris.Documents.list_access_logs(100))
+    |> assign(:cv_logs, Hris.Recruitment.list_access_logs(100))
     |> assign(:permissions, Authorization.permissions())
   end
 
@@ -1124,6 +1125,89 @@ defmodule HrisWeb.SettingLive.Index do
         class="mt-2 text-xs leading-5 text-base-content/60"
       >
         Belum ada akses dokumen tercatat.
+      </p>
+
+      <h2 class="mt-8 text-lg font-semibold leading-7">Akses CV Pelamar</h2>
+      <p class="mt-1 text-xs leading-5 text-base-content/60">
+        Setiap lihat/unduh CV pelamar dan hapus data pelamar tercatat
+        sebelum berkas dikirim: waktu, pelaku, aksi, pelamar, lowongan.
+        Tanpa isi berkas.
+      </p>
+
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={log <- @cv_logs}
+          id={"cv-log-mobile-#{log.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <p class="flex flex-wrap items-center gap-2">
+            <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+              {Hris.Recruitment.AccessLog.action_label(log.action)}
+            </span>
+            <span class="text-xs leading-5 text-base-content/60">
+              {Hris.Attendance.format_jakarta_datetime(log.inserted_at)} WIB
+            </span>
+          </p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Pelaku</dt>
+              <dd class="break-all">{export_actor_email(log)}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Pelamar</dt>
+              <dd>{log.applicant_name}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Lowongan</dt>
+              <dd>{log.job_title || "-"}</dd>
+            </div>
+            <div :if={log.reason} class="flex gap-2">
+              <dt class="text-base-content/60">Alasan</dt>
+              <dd class="break-words">{log.reason}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+
+      <div class="hidden overflow-x-auto md:block">
+        <table class="table" id="cv-logs-table">
+          <thead>
+            <tr>
+              <th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Waktu (WIB)
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Pelaku
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Aksi
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Pelamar
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Lowongan
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Alasan
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={log <- @cv_logs} class="align-top" id={"cv-log-#{log.id}"}>
+              <td class="whitespace-nowrap">
+                {Hris.Attendance.format_jakarta_datetime(log.inserted_at)}
+              </td>
+              <td class="break-all">{export_actor_email(log)}</td>
+              <td>{Hris.Recruitment.AccessLog.action_label(log.action)}</td>
+              <td>{log.applicant_name}</td>
+              <td>{log.job_title || "-"}</td>
+              <td class="max-w-xs break-words text-xs">{log.reason || "-"}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p
+        :if={@cv_logs == []}
+        id="cv-logs-empty"
+        class="mt-2 text-xs leading-5 text-base-content/60"
+      >
+        Belum ada akses CV pelamar tercatat.
       </p>
     </section>
     """

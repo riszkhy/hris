@@ -78,6 +78,9 @@ defmodule Hris.Notifications.Workers.Reminders do
       "daily21" => daily21_reminders(today),
       "queue" => queue_reminders(now),
       "email_rescheduled" => reschedule_pending_emails(now),
+      "applicant_email_rescheduled" =>
+        Hris.Recruitment.Workers.ApplicantEmail.reschedule_pending(now),
+      "offers_expired" => Hris.Recruitment.expire_offers(today),
       "retention_deleted" => retention(today, now)
     }
 

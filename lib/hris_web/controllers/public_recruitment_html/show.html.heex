@@ -1,0 +1,39 @@
+<.public_shell flash={@flash}>
+  <article
+    id={"public-opening-detail-#{@opening.id}"}
+    class="rounded-box bg-base-100 p-5 ring-1 ring-base-300/60 sm:p-6"
+  >
+    <h1 class="text-2xl font-bold sm:text-3xl">{@opening.title}</h1>
+    <p class="mt-1 text-sm text-base-content/70">
+      {[@opening.department_name, @opening.position_name]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" · ")}
+    </p>
+    <p class="flex flex-wrap gap-2 pt-3 text-sm">
+      <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+        Status dicari: {status_label(@opening.employment_status)}
+      </span>
+      <span class="badge badge-ghost h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+        Lamaran ditutup {format_date(@opening.closes_on)}
+      </span>
+    </p>
+
+    <section :if={@opening.description} class="pt-6">
+      <h2 class="font-semibold">Deskripsi pekerjaan</h2>
+      <p class="whitespace-pre-line pt-2 text-sm leading-6">{@opening.description}</p>
+    </section>
+
+    <section :if={@opening.qualifications} class="pt-6">
+      <h2 class="font-semibold">Kualifikasi</h2>
+      <p class="whitespace-pre-line pt-2 text-sm leading-6">{@opening.qualifications}</p>
+    </section>
+
+    <.link
+      id="public-apply-button"
+      navigate={~p"/lowongan/#{@opening.id}/lamar"}
+      class="btn btn-primary mt-8 min-h-11 w-full sm:w-auto"
+    >
+      Lamar Posisi Ini
+    </.link>
+  </article>
+</.public_shell>

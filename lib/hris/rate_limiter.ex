@@ -20,6 +20,9 @@ defmodule Hris.RateLimiter do
       20 kali / 5 menit, jeda progresif yang sama.
     * Registrasi per IP: 5 percobaan / jam.
     * Magic link gagal per IP: 10 kali / 5 menit, jeda progresif.
+    * Lamaran publik (Sprint 14): per IP 5 submit/jam, per email
+      3 submit/hari, per IP+lowongan 3 submit/jam, atomik. Submit
+      gagal validasi dan honeypot tetap dihitung pemanggil.
 
   Percobaan yang sudah terblokir tidak dicatat, jadi blokir tidak
   bisa diperpanjang tanpa henti oleh penyerang. Login sukses
@@ -48,7 +51,8 @@ defmodule Hris.RateLimiter do
   @max_delay_seconds 300
   # Entri disimpan lebih lama dari jendela hitung supaya jeda
   # progresif tetap terbaca; dibersihkan berkala.
-  @retention_seconds 3_600
+  # 25 jam: jendela email lamaran per hari harus tetap terbaca.
+  @retention_seconds 90_000
   @cleanup_interval_ms 600_000
 
   ## API publik
@@ -115,6 +119,22 @@ defmodule Hris.RateLimiter do
   def record_magic_link_failure(ip, opts \\ []) do
     if enabled?() do
       GenServer.call(__MODULE__, {:record_magic_link_failure, normalize_ip(ip), now(opts)})
+    else
+      :ok
+    end
+  end
+
+  @doc """
+  Periksa sekaligus catat submit lamaran publik (atomik): IP
+  5/jam, email 3/hari, IP+lowongan 3/jam. Terblokir tidak dicatat.
+  """
+  def check_and_record_application(ip, email, job_opening_id, opts \\ []) do
+    if enabled?() do
+      GenServer.call(
+        __MODULE__,
+        {:application_attempt, normalize_ip(ip), normalize_email(email), job_opening_id,
+         now(opts)}
+      )
     else
       :ok
     end
@@ -224,6 +244,30 @@ defmodule Hris.RateLimiter do
       {:reply, {:error, max(retry_after, 1)}, state}
     else
       record(key, now)
+      {:reply, :ok, state}
+    end
+  end
+
+  def handle_call({:application_attempt, ip, email, job_opening_id, now}, _from, state) do
+    checks = [
+      {{:application_ip, ip}, 5, 3_600},
+      {{:application_email, email}, 3, 86_400},
+      {{:application_ip_opening, ip, job_opening_id}, 3, 3_600}
+    ]
+
+    blocked =
+      Enum.find_value(checks, fn {key, limit, window} ->
+        entries = entries_in_window(key, window, now)
+
+        if length(entries) >= limit do
+          max(List.last(entries) + window - now, 1)
+        end
+      end)
+
+    if blocked do
+      {:reply, {:error, blocked}, state}
+    else
+      Enum.each(checks, fn {key, _limit, _window} -> record(key, now) end)
       {:reply, :ok, state}
     end
   end

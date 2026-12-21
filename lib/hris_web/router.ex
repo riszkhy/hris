@@ -32,6 +32,20 @@ defmodule HrisWeb.Router do
     get "/", PageController, :home
   end
 
+  # Lowongan publik (FR-12 Sprint 14, OI-24): tanpa login, hanya
+  # lowongan dibuka dalam rentang tanggal; form lamaran controller
+  # POST multipart dengan anti-spam (rate limit + honeypot + waktu
+  # isi) dan CSRF pipeline browser. Tidak ada endpoint status
+  # lamaran/CV publik.
+  scope "/", HrisWeb do
+    pipe_through :browser
+
+    get "/lowongan", PublicRecruitmentController, :index
+    get "/lowongan/:id", PublicRecruitmentController, :show
+    get "/lowongan/:id/lamar", PublicRecruitmentController, :new
+    post "/lowongan/:id/lamar", PublicRecruitmentController, :create
+  end
+
   # PWA (FR-08): manifest/service worker/halaman offline, publik tanpa
   # data user; header cache diatur PwaController.
   scope "/", HrisWeb do
@@ -103,6 +117,9 @@ defmodule HrisWeb.Router do
       # Dokumen bawahan (FR-11 Sprint 13): login wajib; hanya
       # kontrak + sertifikat bawahan langsung, murni baca (OI-19).
       live "/atasan/dokumen", Atasan.DocumentLive.Index, :index
+      # Interview Saya (FR-12 Sprint 14): login wajib; hanya interview
+      # yang ditugaskan ke user login, ditegakkan relasi interviewer.
+      live "/interview-saya", InterviewSayaLive, :index
       live "/users/ganti-password", UserLive.ChangePassword, :edit
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
@@ -118,6 +135,11 @@ defmodule HrisWeb.Router do
     # Dokumen karyawan (FR-11 Sprint 13): controller terautentikasi,
     # otorisasi per dokumen can_view?/2 (OI-19) + audit sebelum kirim.
     get "/dokumen/:id", DocumentController, :show
+    # CV pelamar (FR-12 Sprint 14): controller terautentikasi,
+    # recruitment.view/manage atau interviewer ditugaskan; audit
+    # sebelum kirim. Di scope login (bukan izin HR) agar interviewer
+    # tanpa izin rekrutmen tetap bisa membuka CV tugasnya.
+    get "/hr/rekrutmen/lamaran/:id/cv", Hr.RecruitmentCvController, :show
   end
 
   ## Area modul HR (Sprint 10 RBAC): setiap halaman di live_session
@@ -258,6 +280,20 @@ defmodule HrisWeb.Router do
         {HrisWeb.NotificationHooks, :default}
       ] do
       live "/karyawan/:id/dokumen", EmployeeDocumentLive.Index, :index
+    end
+
+    # Rekrutmen (FR-12 Sprint 14): recruitment.view atau
+    # recruitment.manage (manage mengimplikasikan baca); mutasi
+    # diperiksa manage di context.
+    live_session :require_recruitment_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, ["recruitment.view", "recruitment.manage"]}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/rekrutmen", RecruitmentLive.Index, :index
+      live "/rekrutmen/:id", RecruitmentLive.Show, :show
+      live "/rekrutmen/lamaran/:id", RecruitmentLive.ApplicationShow, :show
     end
 
     live_session :require_employees_import,

@@ -43,9 +43,12 @@ defmodule HrisWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
+  # length: CV pelamar/dokumen maks 10 MB (Sprint 13/14) + overhead
+  # multipart; validasi ukuran nyata tetap di konteks.
   plug Plug.Parsers,
     parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],
+    length: 12_000_000,
     json_decoder: Phoenix.json_library()
 
   plug Plug.MethodOverride

@@ -23,7 +23,7 @@ defmodule HrisWeb.Hr.ReportExportController do
         |> put_status(:not_found)
         |> text("Laporan tidak ditemukan.")
 
-      not Authorization.can?(user, Reports.permission_for(report)) ->
+      not Enum.all?(Reports.permissions_for(report), &Authorization.can?(user, &1)) ->
         conn
         |> put_flash(:error, "Anda tidak memiliki izin untuk mengunduh laporan ini.")
         |> redirect(to: ~p"/")

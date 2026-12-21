@@ -625,3 +625,90 @@ pemilik, sekali per dokumen per tanggal kedaluwarsa (dedupe
 aturan Sprint 12. Kontrak dokumen dan `employees.contract_until`
 tetap dua sumber terpisah (P3 membaca `contract_until`, P4
 membaca dokumen; tidak disinkronkan otomatis).
+
+## Sprint 14 — Rekrutmen (FR-12, disetujui Riszkhy 21 Des 2026)
+
+Lowongan + pelamar + pipeline enam tahap (OI-24/OI-26):
+**Lamar → Screening → Interview → Tes → Offer → Diterima**, Ditolak
+dari tahap mana pun dengan kategori alasan tetap. Halaman publik
+tanpa login `GET /lowongan`, `GET /lowongan/:id`,
+`GET|POST /lowongan/:id/lamar` (controller POST multipart, bukan
+LiveView publik) hanya menampilkan lowongan `dibuka` dalam rentang
+tanggal Jakarta; draf/ditutup/selesai/lewat tanggal tutup = 404
+konsisten dan submit berhenti walau status masih `dibuka`.
+Anti-spam tanpa vendor: rate limiter atomik IP 5/jam, email
+3/hari, IP+lowongan 3/jam (submit gagal validasi + honeypot tetap
+terhitung, yang terblokir tidak dicatat), honeypot senyap seolah
+sukses, token render form bertanda tangan waktu isi minimum
+3 detik dan kedaluwarsa 2 jam, CSRF tetap. Tidak ada endpoint
+status lamaran publik.
+
+Lamaran publik: nama/email/telepon wajib, sumber otomatis
+`halaman_publik`, surat lamaran opsional, **CV wajib** pdf/jpg/
+png/webp maks **10 MB** divalidasi magic bytes (validator dokumen
+Sprint 13), kunci storage acak `recruitment/cv/{applicant_id}/...`
+di IS3 private yang sama, **unggahan diblokir di produksi** bila
+storage belum S3. Consent wajib tercatat (`consent_at`, versi teks,
+sumber publik/manual HR). Identitas pelamar per email ternormalisasi
+dipakai ulang; satu lamaran aktif per pelamar per lowongan ditegakkan
+partial unique index; sesudah ditolak boleh melamar lagi. HR juga
+memasukkan pelamar manual (sumber tetap non-publik, CV opsional,
+pernyataan persetujuan pelamar wajib).
+
+HR `/hr/rekrutmen` (daftar + hitungan per tahap + kebutuhan
+terpenuhi), `/hr/rekrutmen/:id` (pipeline kanban desktop, daftar
+terfilter mobile, lamaran manual), `/hr/rekrutmen/lamaran/:id`
+(detail, CV, riwayat tahap, interview, tes, offer, konversi, hapus
+pelamar). Permission baru `recruitment.view` + `recruitment.manage`
+(total **26**), bawaan HR + System Admin, migrasi menyisipkan ke
+role live; manage mengimplikasikan baca, view murni baca. Maju satu
+tahap (tidak melompat), mundur satu tahap beralasan, tolak
+berkategori, hidupkan kembali ke tahap terakhir; lowongan `selesai`
+baca-saja. Interview banyak per lamaran, satu baris per interviewer;
+catatan + rekomendasi hanya pemiliknya (tidak bisa diubah orang
+lain, termasuk manage). Interviewer tanpa izin rekrutmen hanya
+melihat tugasnya di `/interview-saya` (nama + CV, catatan sendiri;
+tanpa kontak lengkap, skor, nominal, catatan interviewer lain).
+Skor tes 0–100 dicatat di tahap Tes, bukan penentu otomatis.
+
+Offer (OI-27): nominal gaji ditawarkan dicatat tetapi **hanya
+`recruitment.manage`** — query untuk view tidak men-select kolom
+nominal, nominal tidak masuk laporan/notifikasi/kartu pipeline.
+Offer baru menggantikan yang `diajukan`; diterima memindah lamaran
+ke Diterima satu transaksi; ditolak tetap di Offer; lewat
+`valid_until` ditandai kedaluwarsa worker harian + cek saat baca.
+Konversi jadi karyawan satu transaksi: karyawan (probation Tetap
++3 bulan kalender, kontrak Kontrak +1 tahun kalender, bisa diubah/
+dikosongkan form), CV disalin ke kunci dokumen karyawan baru jenis
+`lainnya` "CV lamaran", tautan balik + riwayat selisih dari offer;
+konversi kedua ditolak. Nominal offer **tidak** otomatis jadi
+konfigurasi gaji payroll dan akun pengguna tidak dibuat otomatis
+(registrasi + persetujuan System Admin, lalu dihubungkan di Setting).
+
+Retensi (OI-28): **tanpa hapus otomatis**; hapus manual hanya
+manage beralasan = tombstone (identitas/kontak/CV/catatan interview
+dihapus, email di-hash sehingga bisa melamar lagi sebagai pelamar
+baru, riwayat tahap anonim + audit dipertahankan); pelamar
+terkonversi tidak bisa dihapus dari rekrutmen. CV hanya lewat
+controller terautentikasi `GET /hr/rekrutmen/lamaran/:id/cv`
+(`?unduh=1` attachment), otorisasi view/manage/interviewer
+ditugaskan, audit `recruitment_access_logs` sebelum byte dikirim,
+tampil Setting → Audit → "Akses CV Pelamar", `private, no-store`,
+`nosniff`, tanpa URL publik/presigned.
+
+Notifikasi kategori baru `rekrutmen` (preferensi email per user,
+in-app tidak bisa dimatikan): lamaran baru, pindah tahap/tolak/
+hidupkan, interview dijadwalkan/diubah/dibatalkan ke interviewer,
+catatan interview, offer diputuskan/kedaluwarsa, konversi — pelaku
+tidak dinotifikasi, email tanpa nominal/catatan/skor/alasan tolak.
+Email konfirmasi pelamar terpisah bila mailer aktif; mailer belum
+aktif = `tertunda_prasyarat` jujur, basi >7 hari tidak dikirim.
+Panel dashboard HR "Rekrutmen" (gate view/manage): lowongan dibuka,
+lamaran Lamar >7 hari, interview lewat jadwal tanpa catatan, offer
+lewat masa berlaku. Laporan export `rekrutmen` (FR-09) butuh
+`reports.export` **dan** `recruitment.view`, CSV/XLSX penuh + PDF
+ringkas, tanpa email/telepon pelamar, nominal offer, dan catatan
+interview. Service worker tidak meng-cache `/lowongan*`.
+Status: implementasi + test selesai lokal 21 Des 2026; push/deploy
++ verifikasi live (termasuk lamaran publik uji + CV terbuka untuk
+HR sebagai bukti IS3) menyusul oleh parent.

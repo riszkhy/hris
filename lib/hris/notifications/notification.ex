@@ -19,9 +19,12 @@ defmodule Hris.Notifications.Notification do
     contract_expiring probation_expiring document_expiring
     carryover_expiring carryover_expiring_summary
     daily21_alert queue_reminder
+    recruitment_application_created recruitment_stage_changed
+    recruitment_interview_scheduled recruitment_interview_note
+    recruitment_offer_decided recruitment_converted
   )
 
-  @categories ~w(approval keputusan pengingat sistem)
+  @categories ~w(approval keputusan pengingat sistem rekrutmen)
 
   schema "notifications" do
     field :event_type, :string
@@ -47,6 +50,7 @@ defmodule Hris.Notifications.Notification do
   def category_label("keputusan"), do: "Keputusan"
   def category_label("pengingat"), do: "Pengingat"
   def category_label("sistem"), do: "Sistem"
+  def category_label("rekrutmen"), do: "Rekrutmen"
   def category_label(other), do: other
 
   def changeset(notification, attrs) do

@@ -16,7 +16,7 @@ defmodule Hris.Reports do
 
   import Ecto.Query, warn: false
 
-  alias Hris.{Attendance, Employees, Leave, Overtime, Payroll, Repo}
+  alias Hris.{Attendance, Employees, Leave, Overtime, Payroll, Recruitment, Repo}
   alias Hris.Attendance.Attendance, as: AttendanceRecord
   alias Hris.Employees.Employee
   alias Hris.Leave.Request, as: LeaveRequest
@@ -27,7 +27,7 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll karyawan harian21)
+  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
@@ -43,7 +43,8 @@ defmodule Hris.Reports do
     "cuti" => "Laporan Cuti",
     "payroll" => "Laporan Payroll",
     "karyawan" => "Laporan Data Karyawan",
-    "harian21" => "Laporan Pemantauan Harian 21 Hari"
+    "harian21" => "Laporan Pemantauan Harian 21 Hari",
+    "rekrutmen" => "Laporan Rekrutmen"
   }
 
   @orientations %{
@@ -52,7 +53,8 @@ defmodule Hris.Reports do
     "cuti" => :landscape,
     "payroll" => :landscape,
     "karyawan" => :portrait,
-    "harian21" => :portrait
+    "harian21" => :portrait,
+    "rekrutmen" => :landscape
   }
 
   @source_paths %{
@@ -61,7 +63,8 @@ defmodule Hris.Reports do
     "cuti" => "/hr/cuti",
     "payroll" => "/hr/penggajian",
     "karyawan" => "/hr/karyawan",
-    "harian21" => "/hr/harian-21"
+    "harian21" => "/hr/harian-21",
+    "rekrutmen" => "/hr/rekrutmen"
   }
 
   def report_keys, do: @report_keys
@@ -74,6 +77,14 @@ defmodule Hris.Reports do
   @doc "Permission yang dituntut laporan ini (payroll terpisah, memuat gaji)."
   def permission_for("payroll"), do: "reports.export_payroll"
   def permission_for(_report), do: "reports.export"
+
+  @doc """
+  Semua permission yang wajib dimiliki (Sprint 14: rekrutmen
+  menuntut reports.export DAN recruitment.view — data pelamar
+  orang luar, tanpa kontak/nominal/catatan di dataset).
+  """
+  def permissions_for("rekrutmen"), do: ["reports.export", "recruitment.view"]
+  def permissions_for(report), do: [permission_for(report)]
 
   @doc """
   Bangun berkas laporan dari parameter query (string map).
@@ -218,6 +229,7 @@ defmodule Hris.Reports do
   defp build_datasets("payroll", params), do: build_payroll(params)
   defp build_datasets("karyawan", params), do: build_karyawan(params)
   defp build_datasets("harian21", params), do: build_harian21(params)
+  defp build_datasets("rekrutmen", params), do: build_rekrutmen(params)
 
   defp build_absensi(params) do
     today = Attendance.jakarta_today()
@@ -855,6 +867,137 @@ defmodule Hris.Reports do
          note: "Hitungan memakai status Harian saat ini (status tidak punya riwayat perubahan)."
        }}
     end
+  end
+
+  defp build_rekrutmen(params) do
+    today = Attendance.jakarta_today()
+    default_from = Date.add(today, -89)
+
+    with {:ok, date_from} <- parse_date(params["date_from"], default_from, "Tanggal mulai"),
+         {:ok, date_to} <- parse_date(params["date_to"], today, "Tanggal selesai"),
+         :ok <- check_range(date_from, date_to),
+         {:ok, department_id} <- parse_department(params["department_id"]),
+         {:ok, job_opening_id} <- parse_department(params["job_opening_id"]),
+         {:ok, stage} <-
+           parse_choice(params["stage"], Recruitment.stages(), "Tahap lamaran"),
+         {:ok, source} <-
+           parse_choice(params["source"], Recruitment.sources(), "Sumber lamaran") do
+      applications =
+        Recruitment.report_applications(
+          date_from: date_from,
+          date_to: date_to,
+          department_id: department_id,
+          job_opening_id: job_opening_id,
+          stage: stage,
+          source: source
+        )
+
+      dataset = %Dataset{
+        key: "rekrutmen",
+        sheet_name: "Rekrutmen",
+        columns:
+          Dataset.columns([
+            {"Lowongan", :text, 28},
+            {"Departemen", :text, 20},
+            {"Jabatan", :text, 20},
+            {"Status Dicari", :text, 14},
+            {"Nama Pelamar", :text, 26},
+            {"Sumber", :text, 18},
+            {"Tanggal Lamar", :date, 14},
+            {"Tahap", :text, 14},
+            {"Tgl Screening", :date, 14},
+            {"Tgl Interview", :date, 14},
+            {"Tgl Tes", :date, 12},
+            {"Tgl Offer", :date, 12},
+            {"Tgl Hasil Akhir", :date, 14},
+            {"Skor Tes Terakhir", :integer, 16},
+            {"Interview Terakhir", :date, 16},
+            {"Status Offer", :text, 14},
+            {"Hasil Akhir", :text, 22},
+            {"Kode Karyawan", :text, 14},
+            {"Kategori Alasan Tolak", :text, 24},
+            {"Lama Proses (hari)", :integer, 18}
+          ]),
+        pdf_columns: [0, 4, 5, 6, 7, 13, 15, 16, 19],
+        rows: Enum.map(applications, &rekrutmen_row/1)
+      }
+
+      {:ok,
+       %{
+         datasets: [dataset],
+         filters:
+           compact_filters(%{
+             "date_from" => Date.to_iso8601(date_from),
+             "date_to" => Date.to_iso8601(date_to),
+             "department_id" => department_id,
+             "job_opening_id" => job_opening_id,
+             "stage" => stage,
+             "source" => source
+           }),
+         file_filter: "#{Date.to_iso8601(date_from)}_#{Date.to_iso8601(date_to)}",
+         filter_summary: "Lamaran #{format_date_id(date_from)} s.d. #{format_date_id(date_to)}",
+         note: "Tanpa email/telepon pelamar, tanpa nominal offer, tanpa catatan interview."
+       }}
+    end
+  end
+
+  defp rekrutmen_row(application) do
+    opening = application.job_opening
+    stage_dates = stage_dates(application)
+    last_test = application.tests |> Enum.sort_by(& &1.id) |> List.last()
+
+    last_interview =
+      application.interviews |> Enum.sort_by(& &1.scheduled_at, DateTime) |> List.last()
+
+    last_offer = application.offers |> Enum.sort_by(& &1.id) |> List.last()
+
+    hasil_akhir =
+      cond do
+        application.converted_employee -> "Diterima (konversi)"
+        application.stage == "diterima" -> "Diterima"
+        application.stage == "ditolak" -> "Ditolak"
+        true -> "Dalam proses"
+      end
+
+    end_date = stage_dates["diterima"] || stage_dates["ditolak"]
+    applied_date = application.inserted_at |> Attendance.to_jakarta() |> NaiveDateTime.to_date()
+
+    lama_proses =
+      if end_date, do: Date.diff(end_date, applied_date), else: nil
+
+    [
+      opening.title,
+      opening.department && opening.department.name,
+      opening.position && opening.position.name,
+      Employee.status_label(opening.employment_status),
+      application.applicant.name,
+      Recruitment.source_label(application.source),
+      applied_date,
+      Recruitment.stage_label(application.stage),
+      stage_dates["screening"],
+      stage_dates["interview"],
+      stage_dates["tes"],
+      stage_dates["offer"],
+      end_date,
+      last_test && last_test.score,
+      last_interview &&
+        last_interview.scheduled_at |> Attendance.to_jakarta() |> NaiveDateTime.to_date(),
+      last_offer && Recruitment.JobOffer.status_label(last_offer.status),
+      hasil_akhir,
+      application.converted_employee && application.converted_employee.employee_code,
+      application.rejection_category &&
+        Recruitment.rejection_category_label(application.rejection_category),
+      lama_proses
+    ]
+  end
+
+  defp stage_dates(application) do
+    application.stage_history
+    |> Enum.sort_by(& &1.id)
+    |> Enum.reduce(%{}, fn history, acc ->
+      date = history.inserted_at |> Attendance.to_jakarta() |> NaiveDateTime.to_date()
+      Map.put_new(acc, history.to_stage, date)
+    end)
   end
 
   ## Parsing parameter (tidak valid = pesan Bahasa Indonesia, bukan 500)

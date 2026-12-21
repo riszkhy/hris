@@ -2,8 +2,9 @@
 //
 // Strategi cache — sengaja sempit demi keamanan data pribadi:
 // - Precache HANYA halaman offline, manifest, dan ikon (tanpa data user).
-// - Navigasi halaman (HTML terautentikasi): network-first, TIDAK PERNAH
-//   disimpan ke cache; bila jaringan gagal, tampilkan halaman offline.
+// - Navigasi halaman (HTML terautentikasi dan publik /lowongan
+//   Sprint 14): network-first, TIDAK PERNAH disimpan ke cache; bila
+//   jaringan gagal, tampilkan halaman offline.
 // - Aset statis (/assets/, /images/, favicon): stale-while-revalidate.
 // - Request lain (POST, upload, LiveView, data pribadi): langsung ke
 //   jaringan, tidak di-cache. Check-in offline TIDAK didukung — antrean

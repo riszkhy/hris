@@ -1,0 +1,40 @@
+<.public_shell flash={@flash}>
+  <h1 class="text-2xl font-bold sm:text-3xl">Lowongan Kerja</h1>
+  <p class="mt-1 text-sm text-base-content/70">
+    Posisi yang sedang dibuka. Lamar langsung tanpa akun.
+  </p>
+
+  <p
+    :if={@openings == []}
+    id="public-openings-empty"
+    class="mt-8 rounded-box bg-base-100 p-6 text-center ring-1 ring-base-300/60"
+  >
+    Belum ada lowongan yang dibuka saat ini. Silakan cek kembali nanti.
+  </p>
+
+  <ul class="mt-6 space-y-3">
+    <li :for={opening <- @openings} id={"public-opening-#{opening.id}"}>
+      <.link
+        navigate={~p"/lowongan/#{opening.id}"}
+        class="card bg-base-100 shadow-none ring-1 ring-base-300/60 transition hover:ring-primary/40"
+      >
+        <div class="card-body gap-1 p-4">
+          <h2 class="text-lg font-semibold">{opening.title}</h2>
+          <p class="text-sm text-base-content/70">
+            {[opening.department_name, opening.position_name]
+            |> Enum.reject(&is_nil/1)
+            |> Enum.join(" · ")}
+          </p>
+          <p class="flex flex-wrap gap-2 pt-1 text-sm">
+            <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+              {status_label(opening.employment_status)}
+            </span>
+            <span class="badge badge-ghost h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+              Tutup {format_date(opening.closes_on)}
+            </span>
+          </p>
+        </div>
+      </.link>
+    </li>
+  </ul>
+</.public_shell>

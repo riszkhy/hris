@@ -40,7 +40,9 @@ defmodule Hris.Authorization do
     {"reports.export", "Unduh laporan (absensi, lembur, cuti, karyawan, Harian 21)", "Laporan"},
     {"reports.export_payroll", "Unduh laporan payroll (memuat gaji)", "Laporan"},
     {"documents.view", "Lihat & unduh dokumen karyawan", "Dokumen"},
-    {"documents.manage", "Upload/ganti/hapus dokumen karyawan", "Dokumen"}
+    {"documents.manage", "Upload/ganti/hapus dokumen karyawan", "Dokumen"},
+    {"recruitment.view", "Lihat lowongan & pelamar", "Rekrutmen"},
+    {"recruitment.manage", "Kelola lowongan, pipeline, offer, konversi", "Rekrutmen"}
   ]
 
   @permission_keys Enum.map(@permissions, &elem(&1, 0))
