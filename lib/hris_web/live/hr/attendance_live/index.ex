@@ -9,6 +9,8 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
   """
   use HrisWeb, :live_view
 
+  import HrisWeb.ReportExportComponents
+
   alias Hris.Attendance
   alias Hris.Attendance.{Correction, Gps, Storage}
   alias Hris.Employees
@@ -23,8 +25,11 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
      |> assign(:departments, Employees.list_departments())
      |> assign(:gps_configured?, Gps.configured?())
      |> assign(:storage_warning?, Storage.production_warning?())
+     # Rentang tanggal (Sprint 11 export): bawaan mulai = selesai =
+     # hari ini, tampilan awal sama seperti filter satu tanggal dulu.
      |> assign(:filter, %{
-       "date" => Date.to_iso8601(today),
+       "date_from" => Date.to_iso8601(today),
+       "date_to" => Date.to_iso8601(today),
        "search" => "",
        "department_id" => "",
        "status" => ""
@@ -35,17 +40,12 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
   defp load_data(socket) do
     filter = socket.assigns.filter
 
-    date =
-      case Date.from_iso8601(filter["date"] || "") do
-        {:ok, date} -> date
-        _ -> nil
-      end
-
     socket
     |> assign(
       :recap,
       Attendance.list_recap(
-        date: date,
+        date_from: parse_date(filter["date_from"]),
+        date_to: parse_date(filter["date_to"]),
         search: filter["search"],
         department_id: filter["department_id"],
         status: filter["status"]
@@ -54,8 +54,16 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
     |> assign(:pending_corrections, Attendance.list_pending_corrections())
   end
 
+  defp parse_date(value) do
+    case Date.from_iso8601(value || "") do
+      {:ok, date} -> date
+      _ -> nil
+    end
+  end
+
   @impl true
   def handle_event("filter", %{"filter" => filter}, socket) do
+    filter = Map.merge(socket.assigns.filter, filter)
     {:noreply, socket |> assign(:filter, filter) |> load_data()}
   end
 
@@ -130,12 +138,23 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
       <.form for={%{}} id="recap-filter" phx-change="filter" phx-submit="filter">
         <div class="flex flex-wrap gap-3 items-end">
           <label class="form-control">
-            <span class="label-text">Tanggal</span>
+            <span class="label-text">Tanggal mulai</span>
             <input
               type="date"
-              name="filter[date]"
-              value={@filter["date"]}
+              name="filter[date_from]"
+              value={@filter["date_from"]}
               class="input input-bordered"
+              id="recap-filter-date-from"
+            />
+          </label>
+          <label class="form-control">
+            <span class="label-text">Tanggal selesai</span>
+            <input
+              type="date"
+              name="filter[date_to]"
+              value={@filter["date_to"]}
+              class="input input-bordered"
+              id="recap-filter-date-to"
             />
           </label>
           <label class="form-control">
@@ -178,6 +197,15 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
           </label>
         </div>
       </.form>
+
+      <div class="mt-3">
+        <.report_export_button
+          :if={Hris.Authorization.can?(@current_scope.user, "reports.export")}
+          id="unduh-laporan-absensi"
+          report="absensi"
+          params={@filter}
+        />
+      </div>
 
       <%!-- HP: kartu per baris rekap (poles mobile 16 Des 2026) --%>
       <div class="mt-3 space-y-3 md:hidden">

@@ -10,6 +10,8 @@ defmodule HrisWeb.Hr.OvertimeLive.Index do
   """
   use HrisWeb, :live_view
 
+  import HrisWeb.ReportExportComponents
+
   alias Hris.Attendance
   alias Hris.Employees
   alias Hris.Overtime
@@ -43,7 +45,14 @@ defmodule HrisWeb.Hr.OvertimeLive.Index do
         department_id: filter["department_id"]
       )
     )
-    |> assign(:approved_totals, Overtime.approved_totals_by_employee(filter["month"]))
+    # Total ringkasan ikut filter departemen (Sprint 11) supaya angka
+    # layar sama dengan dataset ringkasan laporan lembur.
+    |> assign(
+      :approved_totals,
+      Overtime.approved_totals_by_employee(filter["month"],
+        department_id: filter["department_id"]
+      )
+    )
   end
 
   @impl true
@@ -224,6 +233,20 @@ defmodule HrisWeb.Hr.OvertimeLive.Index do
             </label>
           </div>
         </.form>
+
+        <div class="mt-3">
+          <.report_export_button
+            :if={Hris.Authorization.can?(@current_scope.user, "reports.export")}
+            id="unduh-laporan-lembur"
+            report="lembur"
+            params={@filter}
+            datasets={[
+              {"pengajuan", "Pengajuan"},
+              {"ringkasan", "Ringkasan total disetujui"}
+            ]}
+            pdf_note="PDF ringkas: pengajuan tanpa alasan/penyetuju, lalu ringkasan. Detail lengkap di CSV/XLSX."
+          />
+        </div>
 
         <%!-- HP: kartu per pengajuan riwayat (poles mobile 16 Des 2026) --%>
         <div class="mt-3 space-y-3 md:hidden">

@@ -7,6 +7,9 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
   """
   use HrisWeb, :live_view
 
+  import HrisWeb.ReportExportComponents
+
+  alias Hris.Employees
   alias Hris.Employees.Employee
   alias Hris.Payroll
   alias Hris.Payroll.Run
@@ -17,6 +20,10 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
      socket
      |> assign(:page_title, "Detail Penggajian")
      |> assign(:selected_payslip_id, nil)
+     # Filter departemen khusus laporan payroll (Sprint 11); layar
+     # rincian sendiri tetap menampilkan semua slip run.
+     |> assign(:departments, Employees.list_departments())
+     |> assign(:export_department_id, "")
      |> load(id)}
   end
 
@@ -98,6 +105,10 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
     end
   end
 
+  def handle_event("export_filter", %{"department_id" => department_id}, socket) do
+    {:noreply, assign(socket, :export_department_id, department_id)}
+  end
+
   def handle_event("select_payslip", %{"id" => id}, socket) do
     {:noreply, socket |> assign(:selected_payslip_id, id) |> load(socket.assigns.run.id)}
   end
@@ -169,6 +180,41 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
         komponen dan PPh 21 manual dilakukan sebelum diterbitkan
         (jendela 21–25); setiap koreksi tercatat audit.
       </p>
+
+      <div
+        :if={Hris.Authorization.can?(@current_scope.user, "reports.export_payroll")}
+        class="mt-3 flex flex-wrap items-end gap-3"
+      >
+        <.form for={%{}} id="payroll-export-filter" phx-change="export_filter">
+          <label class="form-control">
+            <span class="label-text">Departemen (laporan)</span>
+            <select
+              name="department_id"
+              class="select select-bordered min-h-11"
+              id="payroll-export-department"
+            >
+              <option value="" selected={@export_department_id == ""}>Semua departemen</option>
+              <option
+                :for={department <- @departments}
+                value={department.id}
+                selected={@export_department_id == to_string(department.id)}
+              >
+                {department.name}
+              </option>
+            </select>
+          </label>
+        </.form>
+        <.report_export_button
+          id="unduh-laporan-payroll"
+          report="payroll"
+          params={%{"run_id" => @run.id, "department_id" => @export_department_id}}
+          datasets={[
+            {"slip", "Rincian slip"},
+            {"belum_ada_slip", "Belum ada slip"}
+          ]}
+          pdf_note="PDF ringkasan saja; rincian komponen lengkap hanya di CSV/XLSX."
+        />
+      </div>
 
       <div :if={@missing != []} id="missing-config-list" class="alert alert-warning">
         <div>

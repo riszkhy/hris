@@ -148,6 +148,124 @@ defmodule Hris.Leave do
   end
 
   @doc """
+  Baris saldo cuti semua karyawan aktif untuk laporan (Sprint 11
+  FR-09), **baca-saja**: tidak pernah membuat baris saldo (berbeda
+  dengan `balance_summary/2` yang memanggil `ensure_balance/2`).
+
+  Karyawan aktif non-Harian tanpa baris saldo tahun `year` tampil
+  dengan jatah tahunan penuh, terpakai 0, bawaan dihitung dari sisa
+  jatah tahun sebelumnya bila barisnya ada (maks
+  #{@max_carryover_days}, pola `ensure_balance/2`), dan
+  `balance_created?: false`. Karyawan Harian tampil dengan
+  `daily_tbd?: true` dan angka nil (OI-09). Sisa bawaan sesudah
+  hangus (lewat 30 Juni `year`, terhadap `today`) = 0.
+
+  Opsi: `:department_id`.
+  """
+  def list_balance_rows(year, opts \\ []) when is_integer(year) do
+    today = Keyword.get(opts, :today, Attendance.jakarta_today())
+
+    employees =
+      Employee
+      |> where([e], e.active == true)
+      |> filter_balance_department(Keyword.get(opts, :department_id))
+      |> order_by([e], asc: e.name)
+      |> preload([:department])
+      |> Repo.all()
+
+    balances =
+      Repo.all(
+        from b in Balance,
+          where: b.year in [^year, ^(year - 1)],
+          select: {b.employee_id, b.year, b}
+      )
+      |> Map.new(fn {employee_id, balance_year, balance} ->
+        {{employee_id, balance_year}, balance}
+      end)
+
+    Enum.map(employees, fn employee ->
+      balance_row(employee, year, today, balances)
+    end)
+  end
+
+  defp filter_balance_department(query, department_id)
+       when is_integer(department_id) or is_binary(department_id) do
+    case Integer.parse(to_string(department_id)) do
+      {id, ""} -> where(query, [e], e.department_id == ^id)
+      _ -> query
+    end
+  end
+
+  defp filter_balance_department(query, _department_id), do: query
+
+  defp balance_row(%Employee{status: "harian"} = employee, year, _today, _balances) do
+    %{
+      employee: employee,
+      year: year,
+      daily_tbd?: true,
+      balance_created?: false,
+      entitlement_days: nil,
+      carryover_days: nil,
+      carryover_used_days: nil,
+      carryover_remaining: nil,
+      carryover_expires_on: nil,
+      used_days: nil,
+      entitlement_remaining: nil,
+      total_remaining: nil
+    }
+  end
+
+  defp balance_row(employee, year, today, balances) do
+    case Map.get(balances, {employee.id, year}) do
+      %Balance{} = balance ->
+        expired? = Balance.carryover_expired?(balance, today)
+        carryover_remaining = if expired?, do: 0, else: Balance.carryover_remaining(balance)
+        entitlement_remaining = Balance.entitlement_remaining(balance)
+
+        %{
+          employee: employee,
+          year: year,
+          daily_tbd?: false,
+          balance_created?: true,
+          entitlement_days: balance.entitlement_days,
+          carryover_days: balance.carryover_days,
+          carryover_used_days: balance.carryover_used_days,
+          carryover_remaining: carryover_remaining,
+          carryover_expires_on: balance.carryover_expires_on,
+          used_days: balance.used_days,
+          entitlement_remaining: entitlement_remaining,
+          total_remaining: carryover_remaining + entitlement_remaining
+        }
+
+      nil ->
+        carryover =
+          case Map.get(balances, {employee.id, year - 1}) do
+            nil -> 0
+            previous -> min(@max_carryover_days, Balance.entitlement_remaining(previous))
+          end
+
+        expires_on = if carryover > 0, do: Date.new!(year, 6, 30)
+        expired? = expires_on != nil and Date.compare(today, expires_on) == :gt
+        carryover_remaining = if expired?, do: 0, else: carryover
+
+        %{
+          employee: employee,
+          year: year,
+          daily_tbd?: false,
+          balance_created?: false,
+          entitlement_days: @annual_entitlement_days,
+          carryover_days: carryover,
+          carryover_used_days: 0,
+          carryover_remaining: carryover_remaining,
+          carryover_expires_on: expires_on,
+          used_days: 0,
+          entitlement_remaining: @annual_entitlement_days,
+          total_remaining: carryover_remaining + @annual_entitlement_days
+        }
+    end
+  end
+
+  @doc """
   Buat saldo tahun `year` untuk semua karyawan aktif non-Harian yang
   belum punya (dipakai job rollover awal tahun). Mengembalikan
   jumlah baris yang dibuat.
@@ -369,14 +487,24 @@ defmodule Hris.Leave do
   end
 
   defp preload_request(request) do
-    Repo.preload(request, [:supervisor, employee: [:department, :position]])
+    Repo.preload(request, [
+      :supervisor,
+      :supervisor_decided_by,
+      :hr_decided_by,
+      employee: [:department, :position]
+    ])
   end
 
   defp base_query do
     from r in Request,
       join: e in Employee,
       on: e.id == r.employee_id,
-      preload: [:supervisor, employee: [:department, :position]]
+      preload: [
+        :supervisor,
+        :supervisor_decided_by,
+        :hr_decided_by,
+        employee: [:department, :position]
+      ]
   end
 
   @doc "Pengajuan milik seorang karyawan, terbaru dulu (hanya miliknya)."
@@ -409,13 +537,16 @@ defmodule Hris.Leave do
 
   @doc """
   Riwayat semua pengajuan untuk HR dengan filter opsional:
-  `:status`, `:leave_type`, `:department_id`.
+  `:status`, `:leave_type`, `:department_id`, rentang
+  `:date_from`/`:date_to` semantik tumpang tindih periode
+  (Sprint 11 export).
   """
   def list_requests(opts \\ []) do
     base_query()
     |> filter_status(Keyword.get(opts, :status))
     |> filter_leave_type(Keyword.get(opts, :leave_type))
     |> filter_department(Keyword.get(opts, :department_id))
+    |> filter_date_range(Keyword.get(opts, :date_from), Keyword.get(opts, :date_to))
     |> order_by([r], desc: r.start_date, desc: r.id)
     |> Repo.all()
   end
@@ -442,6 +573,18 @@ defmodule Hris.Leave do
   end
 
   defp filter_department(query, _department_id), do: query
+
+  defp filter_date_range(query, %Date{} = from, %Date{} = to) do
+    where(query, [r], r.start_date <= ^to and r.end_date >= ^from)
+  end
+
+  defp filter_date_range(query, %Date{} = from, _to),
+    do: where(query, [r], r.end_date >= ^from)
+
+  defp filter_date_range(query, _from, %Date{} = to),
+    do: where(query, [r], r.start_date <= ^to)
+
+  defp filter_date_range(query, _from, _to), do: query
 
   ## Approval tahap 1 (atasan langsung)
 

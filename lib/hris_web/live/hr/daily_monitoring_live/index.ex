@@ -14,7 +14,10 @@ defmodule HrisWeb.Hr.DailyMonitoringLive.Index do
   """
   use HrisWeb, :live_view
 
+  import HrisWeb.ReportExportComponents
+
   alias Hris.Attendance
+  alias Hris.Employees
   alias Hris.Overtime
 
   @impl true
@@ -24,20 +27,46 @@ defmodule HrisWeb.Hr.DailyMonitoringLive.Index do
     {:ok,
      socket
      |> assign(:page_title, "Pemantauan 21 Hari Harian")
-     |> assign(:reference_date, reference_date)
-     |> assign(:month_value, month_value(reference_date))
-     |> assign(:rows, Overtime.daily_monitoring(reference_date))}
+     |> assign(:departments, Employees.list_departments())
+     |> assign(:department_id, "")
+     |> load(reference_date)}
   end
 
   @impl true
-  def handle_event("filter", %{"filter" => %{"bulan" => bulan}}, socket) do
-    reference_date = parse_month_param(bulan) || Attendance.jakarta_today()
+  def handle_event("filter", %{"filter" => filter}, socket) do
+    reference_date =
+      parse_month_param(filter["bulan"]) || socket.assigns.reference_date
 
     {:noreply,
      socket
-     |> assign(:reference_date, reference_date)
-     |> assign(:month_value, month_value(reference_date))
-     |> assign(:rows, Overtime.daily_monitoring(reference_date))}
+     |> assign(:department_id, filter["department_id"] || socket.assigns.department_id)
+     |> load(reference_date)}
+  end
+
+  # Filter departemen (Sprint 11) diterapkan atas hasil
+  # daily_monitoring/1 yang sama — pola yang sama dipakai context
+  # Reports untuk laporan Harian 21, jadi layar dan file konsisten.
+  defp load(socket, reference_date) do
+    department_id = parse_department_id(socket.assigns.department_id)
+
+    rows =
+      reference_date
+      |> Overtime.daily_monitoring()
+      |> Enum.filter(fn row ->
+        is_nil(department_id) or row.employee.department_id == department_id
+      end)
+
+    socket
+    |> assign(:reference_date, reference_date)
+    |> assign(:month_value, month_value(reference_date))
+    |> assign(:rows, rows)
+  end
+
+  defp parse_department_id(value) do
+    case Integer.parse(to_string(value || "")) do
+      {id, ""} -> id
+      _ -> nil
+    end
   end
 
   defp parse_month_param(month) when is_binary(month) do
@@ -106,16 +135,44 @@ defmodule HrisWeb.Hr.DailyMonitoringLive.Index do
       </div>
 
       <.form for={%{}} id="daily-monitoring-filter" phx-change="filter" phx-submit="filter">
-        <label class="form-control">
-          <span class="label-text">Bulan berjalan</span>
-          <input
-            type="month"
-            name="filter[bulan]"
-            value={@month_value}
-            class="input input-bordered"
-          />
-        </label>
+        <div class="flex flex-wrap gap-3 items-end">
+          <label class="form-control">
+            <span class="label-text">Bulan berjalan</span>
+            <input
+              type="month"
+              name="filter[bulan]"
+              value={@month_value}
+              class="input input-bordered"
+            />
+          </label>
+          <label class="form-control">
+            <span class="label-text">Departemen</span>
+            <select
+              name="filter[department_id]"
+              class="select select-bordered"
+              id="daily-monitoring-department"
+            >
+              <option value="" selected={@department_id == ""}>Semua departemen</option>
+              <option
+                :for={department <- @departments}
+                value={department.id}
+                selected={@department_id == to_string(department.id)}
+              >
+                {department.name}
+              </option>
+            </select>
+          </label>
+        </div>
       </.form>
+
+      <div class="mt-3">
+        <.report_export_button
+          :if={Hris.Authorization.can?(@current_scope.user, "reports.export")}
+          id="unduh-laporan-harian21"
+          report="harian21"
+          params={%{"month" => @month_value, "department_id" => @department_id}}
+        />
+      </div>
 
       <.table id="daily-monitoring" rows={@rows}>
         <:col :let={row} label="Karyawan Harian">
@@ -140,7 +197,9 @@ defmodule HrisWeb.Hr.DailyMonitoringLive.Index do
         </:col>
       </.table>
       <p :if={@rows == []} id="daily-monitoring-empty" class="text-sm">
-        Tidak ada karyawan Harian aktif.
+        {if @department_id in [nil, ""],
+          do: "Tidak ada karyawan Harian aktif.",
+          else: "Tidak ada karyawan Harian aktif pada departemen ini."}
       </p>
     </Layouts.app>
     """

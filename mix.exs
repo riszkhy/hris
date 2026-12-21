@@ -83,7 +83,12 @@ defmodule Hris.MixProject do
       {:oban, "~> 2.19"},
       # Database zona waktu untuk plugin Cron Oban (Asia/Jakarta);
       # tanpa ini aplikasi gagal boot di luar mode test.
-      {:tzdata, "~> 1.1"}
+      {:tzdata, "~> 1.1"},
+      # Sprint 11 export/laporan (FR-09): formatter murni Elixir,
+      # tanpa binary eksternal di image Fly.
+      {:nimble_csv, "~> 1.3"},
+      {:elixlsx, "~> 0.6"},
+      {:pdf, "~> 0.8"}
     ]
   end
 

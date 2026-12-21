@@ -185,7 +185,13 @@ defmodule HrisWeb.AttendanceLiveTest do
       html =
         view
         |> form("#recap-filter",
-          filter: %{date: "2026-12-14", search: "", department_id: "", status: ""}
+          filter: %{
+            date_from: "2026-12-14",
+            date_to: "2026-12-14",
+            search: "",
+            department_id: "",
+            status: ""
+          }
         )
         |> render_change()
 

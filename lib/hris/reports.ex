@@ -1,0 +1,988 @@
+defmodule Hris.Reports do
+  @moduledoc """
+  Export/laporan (Sprint 11 FR-09): enam laporan operasional dari
+  layar HR yang sudah ada — absensi, lembur, cuti (+ saldo),
+  payroll, data karyawan, pemantauan Harian 21 hari — dalam
+  CSV/XLSX/PDF (OI-14), hanya HR + System Admin secara bawaan
+  (OI-16).
+
+  Prinsip: satu dataset per laporan dari query sumber yang sama
+  dengan layar (NFR-09, angka file = angka layar), dirender tiga
+  formatter terpisah. Setiap unduhan tercatat di
+  `report_export_logs` sebelum berkas dikirim. Batas: rentang
+  tanggal maks #{366} hari, baris data maks #{50_000} per berkas;
+  melewati batas ditolak jelas, tidak ada file terpotong diam-diam.
+  """
+
+  import Ecto.Query, warn: false
+
+  alias Hris.{Attendance, Employees, Leave, Overtime, Payroll, Repo}
+  alias Hris.Attendance.Attendance, as: AttendanceRecord
+  alias Hris.Employees.Employee
+  alias Hris.Leave.Request, as: LeaveRequest
+  alias Hris.Overtime.Request, as: OvertimeRequest
+  alias Hris.Payroll.{Payslip, Run}
+  alias Hris.Reports.{Csv, Dataset, ExportLog, Pdf, Xlsx}
+
+  @max_range_days 366
+  @max_rows 50_000
+
+  @report_keys ~w(absensi lembur cuti payroll karyawan harian21)
+  @formats ~w(csv xlsx pdf)
+
+  # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
+  @csv_datasets %{
+    "lembur" => %{"pengajuan" => "lembur", "ringkasan" => "lembur_ringkasan"},
+    "cuti" => %{"pengajuan" => "cuti", "saldo" => "cuti_saldo"},
+    "payroll" => %{"slip" => "payroll", "belum_ada_slip" => "payroll_belum_ada_slip"}
+  }
+
+  @titles %{
+    "absensi" => "Laporan Absensi",
+    "lembur" => "Laporan Lembur",
+    "cuti" => "Laporan Cuti",
+    "payroll" => "Laporan Payroll",
+    "karyawan" => "Laporan Data Karyawan",
+    "harian21" => "Laporan Pemantauan Harian 21 Hari"
+  }
+
+  @orientations %{
+    "absensi" => :landscape,
+    "lembur" => :landscape,
+    "cuti" => :landscape,
+    "payroll" => :landscape,
+    "karyawan" => :portrait,
+    "harian21" => :portrait
+  }
+
+  @source_paths %{
+    "absensi" => "/hr/absensi",
+    "lembur" => "/hr/lembur",
+    "cuti" => "/hr/cuti",
+    "payroll" => "/hr/penggajian",
+    "karyawan" => "/hr/karyawan",
+    "harian21" => "/hr/harian-21"
+  }
+
+  def report_keys, do: @report_keys
+  def formats, do: @formats
+  def max_rows, do: @max_rows
+  def max_range_days, do: @max_range_days
+  def title(report), do: Map.get(@titles, report, "Laporan")
+  def source_path(report), do: Map.get(@source_paths, report, "/hr")
+
+  @doc "Permission yang dituntut laporan ini (payroll terpisah, memuat gaji)."
+  def permission_for("payroll"), do: "reports.export_payroll"
+  def permission_for(_report), do: "reports.export"
+
+  @doc """
+  Bangun berkas laporan dari parameter query (string map).
+
+  Mengembalikan `{:ok, %{binary, file_name, content_type, datasets,
+  filters, report, format}}` atau `{:error, pesan}` untuk parameter
+  tidak valid / melewati batas. Audit ditulis terpisah lewat
+  `log_export!/3` sebelum berkas dikirim controller.
+  """
+  def build_file(report, params, actor)
+      when report in @report_keys and is_map(params) do
+    format = params["format"]
+
+    cond do
+      format not in @formats ->
+        {:error, "Format laporan tidak dikenal. Pilih CSV, XLSX, atau PDF."}
+
+      true ->
+        with {:ok, built} <- build_datasets(report, params),
+             {:ok, datasets} <-
+               select_datasets(report, format, params["dataset"], built.datasets),
+             :ok <- check_row_limit(datasets) do
+          file_name = file_name(report, format, params["dataset"], built.file_filter)
+          binary = render(format, datasets, report, built, actor)
+
+          {:ok,
+           %{
+             binary: binary,
+             file_name: file_name,
+             content_type: content_type(format),
+             datasets: datasets,
+             filters: built.filters,
+             report: report,
+             format: format
+           }}
+        end
+    end
+  end
+
+  def build_file(_report, _params, _actor), do: {:error, :not_found}
+
+  defp content_type("csv"), do: "text/csv"
+
+  defp content_type("xlsx"),
+    do: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+  defp content_type("pdf"), do: "application/pdf"
+
+  defp render("csv", [dataset], _report, _built, _actor), do: Csv.render(dataset)
+  defp render("xlsx", datasets, _report, _built, _actor), do: Xlsx.render(datasets)
+
+  defp render("pdf", datasets, report, built, actor) do
+    Pdf.render(datasets,
+      title: title(report),
+      orientation: Map.fetch!(@orientations, report),
+      filter_summary: built.filter_summary,
+      downloaded_at: Attendance.to_jakarta(Attendance.utc_now()),
+      actor: actor.email,
+      note: built.note
+    )
+  end
+
+  # CSV dataset ganda = dua berkas terpisah; parameter `dataset`
+  # memilih salah satu. XLSX/PDF memuat semua dataset.
+  defp select_datasets(report, "csv", dataset_param, datasets) do
+    case Map.get(@csv_datasets, report) do
+      nil ->
+        {:ok, datasets}
+
+      choices ->
+        case Map.fetch(choices, dataset_param || "") do
+          {:ok, audit_key} ->
+            {:ok, Enum.filter(datasets, &(&1.key == audit_key))}
+
+          :error ->
+            {:error,
+             "Laporan ini punya dua dataset CSV (#{choices |> Map.keys() |> Enum.join(", ")}); pilih salah satu."}
+        end
+    end
+  end
+
+  defp select_datasets(_report, _format, _dataset_param, datasets), do: {:ok, datasets}
+
+  defp check_row_limit(datasets) do
+    total = datasets |> Enum.map(&Dataset.row_count/1) |> Enum.sum()
+
+    if total > @max_rows do
+      {:error,
+       "Laporan berisi #{total} baris, melebihi batas #{@max_rows} baris per berkas. Persempit filter (periode/departemen) lalu coba lagi."}
+    else
+      :ok
+    end
+  end
+
+  defp file_name(report, format, dataset_param, file_filter) do
+    now = Attendance.to_jakarta(Attendance.utc_now())
+    stamp = Calendar.strftime(now, "%Y%m%d-%H%M")
+    dataset_part = if dataset_param in [nil, ""], do: "", else: "-#{dataset_param}"
+    filter_part = if file_filter in [nil, ""], do: "", else: "-#{file_filter}"
+
+    "hris-#{report}#{dataset_part}#{filter_part}-#{stamp}.#{format}"
+  end
+
+  @doc """
+  Tulis audit unduhan (satu baris per dataset dalam berkas) sebelum
+  berkas dikirim. Gagal tulis = exception, unduhan ikut gagal.
+  """
+  def log_export!(actor, %{
+        datasets: datasets,
+        format: format,
+        filters: filters,
+        file_name: file_name
+      }) do
+    Enum.map(datasets, fn dataset ->
+      %ExportLog{}
+      |> ExportLog.changeset(%{
+        actor_id: actor.id,
+        report: dataset.key,
+        format: format,
+        filters: filters,
+        row_count: Dataset.row_count(dataset),
+        file_name: file_name
+      })
+      |> Repo.insert!()
+    end)
+  end
+
+  @doc "Audit unduhan terakhir untuk Setting → Audit (System Admin)."
+  def list_export_logs(limit \\ 100) do
+    ExportLog
+    |> order_by([l], desc: l.inserted_at, desc: l.id)
+    |> limit(^limit)
+    |> preload([:actor])
+    |> Repo.all()
+  end
+
+  ## Pembentuk dataset per laporan
+
+  defp build_datasets("absensi", params), do: build_absensi(params)
+  defp build_datasets("lembur", params), do: build_lembur(params)
+  defp build_datasets("cuti", params), do: build_cuti(params)
+  defp build_datasets("payroll", params), do: build_payroll(params)
+  defp build_datasets("karyawan", params), do: build_karyawan(params)
+  defp build_datasets("harian21", params), do: build_harian21(params)
+
+  defp build_absensi(params) do
+    today = Attendance.jakarta_today()
+
+    with {:ok, date_from} <- parse_date(params["date_from"], today, "Tanggal mulai"),
+         {:ok, date_to} <- parse_date(params["date_to"], date_from, "Tanggal selesai"),
+         :ok <- check_range(date_from, date_to),
+         {:ok, department_id} <- parse_department(params["department_id"]),
+         {:ok, status} <-
+           parse_choice(params["status"], ~w(tepat_waktu terlambat dikoreksi), "Status absensi") do
+      records =
+        Attendance.list_recap(
+          date_from: date_from,
+          date_to: date_to,
+          department_id: department_id,
+          status: status,
+          search: params["search"],
+          order: :asc,
+          limit: @max_rows + 1
+        )
+
+      dataset = %Dataset{
+        key: "absensi",
+        sheet_name: "Absensi",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen", :text, 20},
+            {"Tanggal", :date, 13},
+            {"Shift", :text, 14},
+            {"Check-in (WIB)", :time, 13},
+            {"Check-out (WIB)", :time, 13},
+            {"Status", :text, 14},
+            {"Status GPS", :text, 30},
+            {"Dikoreksi HR", :text, 13},
+            {"Ada Selfie", :text, 11}
+          ]),
+        rows: Enum.map(records, &absensi_row/1)
+      }
+
+      {:ok,
+       %{
+         datasets: [dataset],
+         filters:
+           compact_filters(%{
+             "date_from" => Date.to_iso8601(date_from),
+             "date_to" => Date.to_iso8601(date_to),
+             "department_id" => department_id,
+             "status" => status,
+             "search" => present(params["search"])
+           }),
+         file_filter: "#{Date.to_iso8601(date_from)}_#{Date.to_iso8601(date_to)}",
+         filter_summary: "Periode #{format_date_id(date_from)} - #{format_date_id(date_to)}",
+         note: nil
+       }}
+    end
+  end
+
+  defp absensi_row(%AttendanceRecord{} = record) do
+    [
+      record.employee.employee_code,
+      record.employee.name,
+      department_name(record.employee),
+      record.attendance_date,
+      record.shift && record.shift.name,
+      jakarta(record.check_in_at),
+      jakarta(record.check_out_at),
+      AttendanceRecord.status_label(record.status),
+      AttendanceRecord.gps_status_label(record.gps_status),
+      yes_no(record.corrected_at != nil),
+      yes_no(record.selfie_key not in [nil, ""])
+    ]
+  end
+
+  defp build_lembur(params) do
+    with {:ok, month} <- parse_month(params["month"]),
+         {:ok, department_id} <- parse_department(params["department_id"]),
+         {:ok, status} <-
+           parse_choice(
+             params["status"],
+             ~w(menunggu_atasan menunggu_hr disetujui ditolak),
+             "Status lembur"
+           ) do
+      requests =
+        Overtime.list_requests(status: status, month: month, department_id: department_id)
+
+      totals = Overtime.approved_totals_by_employee(month, department_id: department_id)
+
+      pengajuan = %Dataset{
+        key: "lembur",
+        sheet_name: "Pengajuan",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen", :text, 20},
+            {"Tanggal Mulai", :date, 13},
+            {"Jam Mulai (WIB)", :time, 13},
+            {"Jam Selesai (WIB)", :time, 13},
+            {"Durasi (menit)", :integer, 13},
+            {"Durasi", :text, 16},
+            {"Mode Tarif", :text, 12},
+            {"Jenis Hari", :text, 18},
+            {"Status", :text, 16},
+            {"Atasan Langsung", :text, 24},
+            {"Tanpa Atasan", :text, 12},
+            {"Diputuskan Atasan Oleh", :text, 26},
+            {"Diputuskan Atasan Pada", :datetime, 18},
+            {"Diputuskan HR Oleh", :text, 26},
+            {"Diputuskan HR Pada", :datetime, 18},
+            {"Alasan Pengajuan", :text, 34},
+            {"Alasan Penolakan", :text, 34}
+          ]),
+        # PDF ringkas: tanpa kolom alasan/penyetuju.
+        pdf_columns: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        rows: Enum.map(requests, &lembur_row/1)
+      }
+
+      ringkasan = %Dataset{
+        key: "lembur_ringkasan",
+        sheet_name: "Ringkasan",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen", :text, 20},
+            {"Bulan", :text, 11},
+            {"Total Menit Disetujui", :integer, 20},
+            {"Total Jam Disetujui", :decimal, 20}
+          ]),
+        rows:
+          Enum.map(totals, fn %{employee: employee, minutes: minutes} ->
+            [
+              employee.employee_code,
+              employee.name,
+              department_name(employee),
+              month,
+              minutes,
+              minutes / 60
+            ]
+          end)
+      }
+
+      {:ok,
+       %{
+         datasets: [pengajuan, ringkasan],
+         filters:
+           compact_filters(%{
+             "month" => month,
+             "department_id" => department_id,
+             "status" => status
+           }),
+         file_filter: month,
+         filter_summary: "Bulan #{month}",
+         note: "PDF ringkas: kolom alasan dan penyetuju hanya di CSV/XLSX."
+       }}
+    end
+  end
+
+  defp lembur_row(%OvertimeRequest{} = request) do
+    minutes = OvertimeRequest.planned_minutes(request)
+    start_jakarta = jakarta(request.planned_start_at)
+
+    [
+      request.employee.employee_code,
+      request.employee.name,
+      department_name(request.employee),
+      NaiveDateTime.to_date(start_jakarta),
+      start_jakarta,
+      jakarta(request.planned_end_at),
+      minutes,
+      Overtime.format_minutes(minutes),
+      OvertimeRequest.rate_mode_label(request.rate_mode),
+      OvertimeRequest.day_type_label(request.day_type),
+      OvertimeRequest.status_label(request.status),
+      request.supervisor && request.supervisor.name,
+      yes_no(OvertimeRequest.without_supervisor?(request)),
+      request.supervisor_decided_by && request.supervisor_decided_by.email,
+      jakarta(request.supervisor_decided_at),
+      request.hr_decided_by && request.hr_decided_by.email,
+      jakarta(request.hr_decided_at),
+      request.reason,
+      request.rejection_reason
+    ]
+  end
+
+  defp build_cuti(params) do
+    today = Attendance.jakarta_today()
+
+    with {:ok, date_from} <- parse_optional_date(params["date_from"], "Tanggal mulai"),
+         {:ok, date_to} <- parse_optional_date(params["date_to"], "Tanggal selesai"),
+         :ok <- check_optional_range(date_from, date_to),
+         {:ok, department_id} <- parse_department(params["department_id"]),
+         {:ok, status} <-
+           parse_choice(
+             params["status"],
+             ~w(menunggu_atasan menunggu_hr disetujui ditolak),
+             "Status cuti"
+           ),
+         {:ok, leave_type} <-
+           parse_choice(params["leave_type"], ~w(tahunan sakit izin_mendadak), "Jenis cuti"),
+         {:ok, year} <- parse_year(params["year"], today.year) do
+      requests =
+        Leave.list_requests(
+          status: status,
+          leave_type: leave_type,
+          department_id: department_id,
+          date_from: date_from,
+          date_to: date_to
+        )
+
+      balances = Leave.list_balance_rows(year, department_id: department_id)
+
+      pengajuan = %Dataset{
+        key: "cuti",
+        sheet_name: "Pengajuan",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen", :text, 20},
+            {"Jenis Cuti", :text, 16},
+            {"Tanggal Mulai", :date, 13},
+            {"Tanggal Selesai", :date, 13},
+            {"Jumlah Hari", :integer, 12},
+            {"Status", :text, 16},
+            {"Atasan Langsung", :text, 24},
+            {"Tanpa Atasan", :text, 12},
+            {"Diputuskan Atasan Oleh", :text, 26},
+            {"Diputuskan Atasan Pada", :datetime, 18},
+            {"Diputuskan HR Oleh", :text, 26},
+            {"Diputuskan HR Pada", :datetime, 18},
+            {"Saldo Bawaan Terpakai", :integer, 20},
+            {"Saldo Tahun Berjalan Terpakai", :integer, 26},
+            {"Ada Surat Dokter", :text, 16},
+            {"Alasan", :text, 34},
+            {"Alasan Penolakan", :text, 34}
+          ]),
+        pdf_columns: [0, 1, 2, 3, 4, 5, 6, 7, 14, 15],
+        rows: Enum.map(requests, &cuti_row/1)
+      }
+
+      saldo = %Dataset{
+        key: "cuti_saldo",
+        sheet_name: "Saldo",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen", :text, 20},
+            {"Status Karyawan", :text, 15},
+            {"Tahun", :integer, 9},
+            {"Jatah Tahunan", :integer, 14},
+            {"Bawaan (carryover)", :integer, 18},
+            {"Bawaan Terpakai", :integer, 16},
+            {"Sisa Bawaan", :integer, 12},
+            {"Bawaan Hangus Pada", :date, 18},
+            {"Terpakai Tahun Berjalan", :integer, 22},
+            {"Sisa Tahun Berjalan", :integer, 20},
+            {"Total Sisa", :integer, 12},
+            {"Catatan", :text, 30}
+          ]),
+        rows: Enum.map(balances, &saldo_row/1)
+      }
+
+      {:ok,
+       %{
+         datasets: [pengajuan, saldo],
+         filters:
+           compact_filters(%{
+             "date_from" => date_from && Date.to_iso8601(date_from),
+             "date_to" => date_to && Date.to_iso8601(date_to),
+             "department_id" => department_id,
+             "status" => status,
+             "leave_type" => leave_type,
+             "year" => year
+           }),
+         file_filter: Integer.to_string(year),
+         filter_summary: "Saldo tahun #{year}",
+         note: "PDF ringkas: kolom alasan dan penyetuju hanya di CSV/XLSX."
+       }}
+    end
+  end
+
+  defp cuti_row(%LeaveRequest{} = request) do
+    [
+      request.employee.employee_code,
+      request.employee.name,
+      department_name(request.employee),
+      LeaveRequest.leave_type_label(request.leave_type),
+      request.start_date,
+      request.end_date,
+      request.days,
+      LeaveRequest.status_label(request.status),
+      request.supervisor && request.supervisor.name,
+      yes_no(LeaveRequest.without_supervisor?(request)),
+      request.supervisor_decided_by && request.supervisor_decided_by.email,
+      jakarta(request.supervisor_decided_at),
+      request.hr_decided_by && request.hr_decided_by.email,
+      jakarta(request.hr_decided_at),
+      request.carryover_days_used,
+      request.entitlement_days_used,
+      yes_no(request.attachment_key not in [nil, ""]),
+      request.reason,
+      request.rejection_reason
+    ]
+  end
+
+  defp saldo_row(row) do
+    catatan =
+      cond do
+        row.daily_tbd? -> "Hak cuti Harian TBD (OI-09)"
+        not row.balance_created? -> "Saldo belum dibuat sistem"
+        true -> nil
+      end
+
+    [
+      row.employee.employee_code,
+      row.employee.name,
+      department_name(row.employee),
+      Employee.status_label(row.employee.status),
+      row.year,
+      row.entitlement_days,
+      row.carryover_days,
+      row.carryover_used_days,
+      row.carryover_remaining,
+      row.carryover_expires_on,
+      row.used_days,
+      row.entitlement_remaining,
+      row.total_remaining,
+      catatan
+    ]
+  end
+
+  defp build_payroll(params) do
+    with {:ok, run} <- parse_run(params["run_id"]),
+         {:ok, department_id} <- parse_department(params["department_id"]) do
+      payslips =
+        Payslip
+        |> where([p], p.payroll_run_id == ^run.id)
+        |> join(:inner, [p], e in assoc(p, :employee))
+        |> filter_employee_department(department_id)
+        |> order_by([_p, e], asc: e.name)
+        |> preload(employee: [:department])
+        |> Repo.all()
+
+      missing =
+        run
+        |> Payroll.missing_config_employees()
+        |> Enum.map(fn %{employee: employee} = entry ->
+          %{entry | employee: Repo.preload(employee, :department)}
+        end)
+        |> Enum.filter(fn %{employee: employee} ->
+          is_nil(department_id) or employee.department_id == department_id
+        end)
+
+      columns =
+        Dataset.columns([
+          {"Kode Karyawan", :text, 14},
+          {"Nama", :text, 26},
+          {"Departemen", :text, 20},
+          {"Status Karyawan", :text, 15},
+          {"Hari Hadir", :integer, 11},
+          {"Gaji Pokok", :money, 15},
+          {"Tunjangan", :money, 15},
+          {"Upah Harian Total", :money, 18},
+          {"Uang Makan", :money, 15},
+          {"Uang Transport", :money, 15},
+          {"Lembur (menit)", :integer, 14},
+          {"Lembur (Rp)", :money, 15},
+          {"Bruto", :money, 15},
+          {"Dasar Upah BPJS", :money, 16},
+          {"BPJS Kesehatan Karyawan", :money, 22},
+          {"BPJS Kesehatan Perusahaan", :money, 24},
+          {"BPJS JHT Karyawan", :money, 18},
+          {"BPJS JHT Perusahaan", :money, 20},
+          {"BPJS JP Karyawan", :money, 17},
+          {"BPJS JP Perusahaan", :money, 19},
+          {"BPJS JKK Perusahaan", :money, 20},
+          {"BPJS JKM Perusahaan", :money, 20},
+          {"Total BPJS Karyawan", :money, 20},
+          {"Total BPJS Perusahaan", :money, 22},
+          {"PPh 21", :money, 15},
+          {"Bersih", :money, 15},
+          {"Incomplete", :text, 12},
+          {"Peringatan", :text, 40}
+        ])
+
+      rows = Enum.map(payslips, &payroll_row/1)
+
+      slip = %Dataset{
+        key: "payroll",
+        sheet_name: "Slip",
+        columns: columns,
+        # PDF ringkasan saja: rincian komponen hanya CSV/XLSX.
+        pdf_columns: [0, 1, 2, 4, 12, 22, 24, 25, 26],
+        rows: rows,
+        total_row: payroll_total_row(rows)
+      }
+
+      belum_ada_slip = %Dataset{
+        key: "payroll_belum_ada_slip",
+        sheet_name: "Belum Ada Slip",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen", :text, 20},
+            {"Alasan", :text, 50}
+          ]),
+        rows:
+          Enum.map(missing, fn %{employee: employee, reasons: reasons} ->
+            [
+              employee.employee_code,
+              employee.name,
+              department_name(employee),
+              Enum.join(reasons, "; ")
+            ]
+          end)
+      }
+
+      status_label = String.downcase(Run.status_label(run.status))
+
+      {:ok,
+       %{
+         datasets: [slip, belum_ada_slip],
+         filters:
+           compact_filters(%{
+             "run_id" => run.id,
+             "department_id" => department_id,
+             "run_status" => run.status
+           }),
+         file_filter:
+           "#{Date.to_iso8601(run.period_start)}_#{Date.to_iso8601(run.period_end)}-#{status_label}",
+         filter_summary:
+           "Periode #{format_date_id(run.period_start)} - #{format_date_id(run.period_end)}, " <>
+             "gajian #{format_date_id(run.payday_date)}, status #{Run.status_label(run.status)}",
+         note:
+           "Status run: #{Run.status_label(run.status)}. PDF ringkasan; rincian komponen hanya di CSV/XLSX."
+       }}
+    end
+  end
+
+  defp filter_employee_department(query, nil), do: query
+
+  defp filter_employee_department(query, department_id),
+    do: where(query, [_p, e], e.department_id == ^department_id)
+
+  defp payroll_row(%Payslip{} = slip) do
+    [
+      slip.employee.employee_code,
+      slip.employee.name,
+      department_name(slip.employee),
+      Employee.status_label(slip.employee_status),
+      slip.attendance_days,
+      slip.basic_salary,
+      slip.allowance,
+      slip.daily_wage_amount,
+      slip.meal_amount,
+      slip.transport_amount,
+      slip.overtime_minutes,
+      slip.overtime_amount,
+      slip.gross_amount,
+      slip.bpjs_wage_base,
+      slip.bpjs_kesehatan_employee,
+      slip.bpjs_kesehatan_employer,
+      slip.bpjs_jht_employee,
+      slip.bpjs_jht_employer,
+      slip.bpjs_jp_employee,
+      slip.bpjs_jp_employer,
+      slip.bpjs_jkk_employer,
+      slip.bpjs_jkm_employer,
+      slip.bpjs_employee_total,
+      slip.bpjs_employer_total,
+      slip.pph21_amount,
+      slip.net_amount,
+      yes_no(slip.incomplete),
+      Enum.join(slip.warnings || [], "; ")
+    ]
+  end
+
+  # Baris TOTAL: jumlah kolom numerik dari baris yang ter-export
+  # (sesudah filter departemen) supaya selalu cocok dengan isi file.
+  defp payroll_total_row([]), do: nil
+
+  defp payroll_total_row(rows) do
+    numeric_indexes = [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25
+    ]
+
+    Enum.map(0..27, fn
+      1 ->
+        "TOTAL"
+
+      index ->
+        if index in numeric_indexes do
+          rows |> Enum.map(&Enum.at(&1, index)) |> Enum.sum()
+        end
+    end)
+  end
+
+  defp build_karyawan(params) do
+    with {:ok, department_id} <- parse_department(params["department_id"]),
+         {:ok, status} <-
+           parse_choice(params["status"], ~w(tetap kontrak harian), "Status karyawan"),
+         {:ok, active} <- parse_active(params["active"]) do
+      employees =
+        Employees.list_employees(
+          search: params["search"],
+          status: status,
+          department_id: department_id,
+          active: active
+        )
+
+      dataset = %Dataset{
+        key: "karyawan",
+        sheet_name: "Karyawan",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen", :text, 20},
+            {"Jabatan", :text, 20},
+            {"Status Karyawan", :text, 15},
+            {"Tanggal Masuk", :date, 14},
+            {"Probation Sampai", :date, 16},
+            {"Kontrak Sampai", :date, 15},
+            {"Atasan Langsung", :text, 24},
+            {"Aktif", :text, 9}
+          ]),
+        rows:
+          Enum.map(employees, fn employee ->
+            [
+              employee.employee_code,
+              employee.name,
+              department_name(employee),
+              employee.position && employee.position.name,
+              Employee.status_label(employee.status),
+              employee.hire_date,
+              employee.probation_until,
+              employee.contract_until,
+              employee.supervisor && employee.supervisor.name,
+              yes_no(employee.active)
+            ]
+          end)
+      }
+
+      {:ok,
+       %{
+         datasets: [dataset],
+         filters:
+           compact_filters(%{
+             "department_id" => department_id,
+             "status" => status,
+             "active" => active,
+             "search" => present(params["search"])
+           }),
+         file_filter: nil,
+         filter_summary: "Data karyawan",
+         note: nil
+       }}
+    end
+  end
+
+  defp build_harian21(params) do
+    with {:ok, month} <- parse_month(params["month"]),
+         {:ok, department_id} <- parse_department(params["department_id"]) do
+      [year, month_number] = month |> String.split("-") |> Enum.map(&String.to_integer/1)
+      reference = Date.new!(year, month_number, 1)
+
+      rows =
+        reference
+        |> Overtime.daily_monitoring()
+        |> Enum.filter(fn %{employee: employee} ->
+          is_nil(department_id) or employee.department_id == department_id
+        end)
+        |> Enum.map(fn row ->
+          [
+            row.employee.employee_code,
+            row.employee.name,
+            department_name(row.employee),
+            month,
+            row.current_days,
+            row.previous_days,
+            row.two_months_ago_days,
+            Overtime.monitoring_level_label(row.level)
+          ]
+        end)
+
+      dataset = %Dataset{
+        key: "harian21",
+        sheet_name: "Harian 21",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen", :text, 20},
+            {"Bulan Acuan", :text, 12},
+            {"Hari Hadir Bulan Ini", :integer, 20},
+            {"Hari Hadir Bulan Lalu", :integer, 21},
+            {"Hari Hadir 2 Bulan Lalu", :integer, 23},
+            {"Status Peringatan", :text, 26}
+          ]),
+        rows: rows
+      }
+
+      {:ok,
+       %{
+         datasets: [dataset],
+         filters: compact_filters(%{"month" => month, "department_id" => department_id}),
+         file_filter: month,
+         filter_summary: "Bulan acuan #{month}",
+         note: "Hitungan memakai status Harian saat ini (status tidak punya riwayat perubahan)."
+       }}
+    end
+  end
+
+  ## Parsing parameter (tidak valid = pesan Bahasa Indonesia, bukan 500)
+
+  defp parse_date(nil, default, _label), do: {:ok, default}
+  defp parse_date("", default, _label), do: {:ok, default}
+
+  defp parse_date(value, _default, label) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> {:ok, date}
+      :error -> {:error, "#{label} tidak valid. Gunakan format tanggal yyyy-mm-dd."}
+    end
+  end
+
+  defp parse_optional_date(nil, _label), do: {:ok, nil}
+  defp parse_optional_date("", _label), do: {:ok, nil}
+
+  defp parse_optional_date(value, label) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> {:ok, date}
+      :error -> {:error, "#{label} tidak valid. Gunakan format tanggal yyyy-mm-dd."}
+    end
+  end
+
+  defp check_range(%Date{} = from, %Date{} = to) do
+    cond do
+      Date.compare(to, from) == :lt ->
+        {:error, "Tanggal selesai tidak boleh sebelum tanggal mulai."}
+
+      Date.diff(to, from) + 1 > @max_range_days ->
+        {:error,
+         "Rentang tanggal melebihi batas #{@max_range_days} hari. Persempit periode lalu coba lagi."}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp check_optional_range(nil, _to), do: :ok
+  defp check_optional_range(_from, nil), do: :ok
+  defp check_optional_range(from, to), do: check_range(from, to)
+
+  defp parse_month(nil), do: {:ok, current_month()}
+  defp parse_month(""), do: {:ok, current_month()}
+
+  defp parse_month(value) do
+    with [year, month] <- String.split(value, "-"),
+         {year, ""} <- Integer.parse(year),
+         {month, ""} <- Integer.parse(month),
+         true <- month in 1..12 and year in 2000..2100 do
+      {:ok, "#{year}-#{String.pad_leading(Integer.to_string(month), 2, "0")}"}
+    else
+      _ -> {:error, "Bulan tidak valid. Gunakan format yyyy-mm."}
+    end
+  end
+
+  defp current_month do
+    today = Attendance.jakarta_today()
+    "#{today.year}-#{String.pad_leading(Integer.to_string(today.month), 2, "0")}"
+  end
+
+  defp parse_department(nil), do: {:ok, nil}
+  defp parse_department(""), do: {:ok, nil}
+
+  defp parse_department(value) do
+    case Integer.parse(to_string(value)) do
+      {id, ""} -> {:ok, id}
+      _ -> {:error, "Departemen tidak valid."}
+    end
+  end
+
+  defp parse_choice(nil, _choices, _label), do: {:ok, nil}
+  defp parse_choice("", _choices, _label), do: {:ok, nil}
+
+  defp parse_choice(value, choices, label) do
+    if value in choices, do: {:ok, value}, else: {:error, "#{label} tidak valid."}
+  end
+
+  defp parse_year(nil, default), do: {:ok, default}
+  defp parse_year("", default), do: {:ok, default}
+
+  defp parse_year(value, _default) do
+    case Integer.parse(to_string(value)) do
+      {year, ""} when year in 2000..2100 -> {:ok, year}
+      _ -> {:error, "Tahun saldo tidak valid."}
+    end
+  end
+
+  defp parse_active(nil), do: {:ok, nil}
+  defp parse_active(""), do: {:ok, nil}
+  defp parse_active("true"), do: {:ok, true}
+  defp parse_active("false"), do: {:ok, false}
+  defp parse_active(_value), do: {:error, "Filter aktif tidak valid."}
+
+  defp parse_run(nil), do: {:error, "Run payroll wajib dipilih."}
+  defp parse_run(""), do: {:error, "Run payroll wajib dipilih."}
+
+  defp parse_run(value) do
+    with {id, ""} <- Integer.parse(to_string(value)),
+         %Run{} = run <- Repo.get(Run, id) do
+      {:ok, run}
+    else
+      _ -> {:error, "Run payroll tidak ditemukan."}
+    end
+  end
+
+  ## Pembantu
+
+  defp jakarta(nil), do: nil
+  defp jakarta(%DateTime{} = utc), do: Attendance.to_jakarta(utc)
+
+  defp department_name(%Employee{department: %{name: name}}), do: name
+  defp department_name(_employee), do: nil
+
+  defp yes_no(true), do: "Ya"
+  defp yes_no(false), do: "Tidak"
+
+  defp present(nil), do: nil
+  defp present(""), do: nil
+  defp present(value), do: value
+
+  defp compact_filters(filters) do
+    Map.reject(filters, fn {_key, value} -> is_nil(value) end)
+  end
+
+  defp format_date_id(%Date{} = date) do
+    "#{pad(date.day)}/#{pad(date.month)}/#{date.year}"
+  end
+
+  defp pad(number), do: number |> Integer.to_string() |> String.pad_leading(2, "0")
+end

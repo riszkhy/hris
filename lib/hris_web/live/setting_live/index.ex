@@ -40,6 +40,8 @@ defmodule HrisWeb.SettingLive.Index do
     |> assign(:roles, Roles.list_roles())
     |> assign(:employees, Employees.list_employees())
     |> assign(:audit_logs, Setting.list_audit_logs())
+    # Audit unduhan laporan Sprint 11 (FR-09), 100 terakhir.
+    |> assign(:export_logs, Hris.Reports.list_export_logs(100))
     |> assign(:permissions, Authorization.permissions())
   end
 
@@ -861,9 +863,130 @@ defmodule HrisWeb.SettingLive.Index do
       <p :if={@audit_logs == []} class="mt-2 text-xs leading-5 text-base-content/60">
         Belum ada perubahan Setting tercatat.
       </p>
+
+      <h2 class="mt-8 text-lg font-semibold leading-7">Unduhan Laporan</h2>
+      <p class="mt-1 text-xs leading-5 text-base-content/60">
+        Setiap berkas laporan yang diunduh tercatat: pelaku, laporan,
+        format, filter, jumlah baris, dan waktu (WIB).
+      </p>
+
+      <%!-- HP: kartu ringkas per unduhan laporan --%>
+      <div class="mt-3 space-y-3 md:hidden">
+        <article
+          :for={log <- @export_logs}
+          id={"export-log-mobile-#{log.id}"}
+          class="rounded-box p-4 ring-1 ring-base-300"
+        >
+          <p class="flex flex-wrap items-center gap-2">
+            <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+              {export_report_label(log.report)} · {String.upcase(log.format)}
+            </span>
+            <span class="text-xs leading-5 text-base-content/60">
+              {Hris.Attendance.format_jakarta_datetime(log.inserted_at)} WIB
+            </span>
+          </p>
+          <dl class="mt-2 space-y-1 text-sm">
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Pelaku</dt>
+              <dd class="break-all">{export_actor_email(log)}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Filter</dt>
+              <dd class="break-words text-xs">{format_export_filters(log.filters)}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Baris</dt>
+              <dd>{log.row_count}</dd>
+            </div>
+            <div class="flex gap-2">
+              <dt class="text-base-content/60">Berkas</dt>
+              <dd class="break-all text-xs">{log.file_name}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+
+      <div class="hidden overflow-x-auto md:block">
+        <table class="table" id="export-logs-table">
+          <thead>
+            <tr>
+              <th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Waktu (WIB)
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Pelaku
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Laporan
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Format
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Filter
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Baris
+              </th><th class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                Berkas
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={log <- @export_logs} class="align-top" id={"export-log-#{log.id}"}>
+              <td class="whitespace-nowrap">
+                {Hris.Attendance.format_jakarta_datetime(log.inserted_at)}
+              </td>
+              <td>{export_actor_email(log)}</td>
+              <td>{export_report_label(log.report)}</td>
+              <td>{String.upcase(log.format)}</td>
+              <td class="max-w-xs break-words text-xs">{format_export_filters(log.filters)}</td>
+              <td>{log.row_count}</td>
+              <td class="max-w-xs break-all text-xs">{log.file_name}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p
+        :if={@export_logs == []}
+        id="export-logs-empty"
+        class="mt-2 text-xs leading-5 text-base-content/60"
+      >
+        Belum ada unduhan laporan tercatat.
+      </p>
     </section>
     """
   end
+
+  defp export_actor_email(%{actor: %{email: email}}), do: email
+  defp export_actor_email(_log), do: "-"
+
+  defp export_report_label("absensi"), do: "Absensi"
+  defp export_report_label("lembur"), do: "Lembur (pengajuan)"
+  defp export_report_label("lembur_ringkasan"), do: "Lembur (ringkasan)"
+  defp export_report_label("cuti"), do: "Cuti (pengajuan)"
+  defp export_report_label("cuti_saldo"), do: "Cuti (saldo)"
+  defp export_report_label("payroll"), do: "Payroll (slip)"
+  defp export_report_label("payroll_belum_ada_slip"), do: "Payroll (belum ada slip)"
+  defp export_report_label("karyawan"), do: "Data karyawan"
+  defp export_report_label("harian21"), do: "Harian 21 hari"
+  defp export_report_label(other), do: other
+
+  # Ringkasan filter unduhan terbaca manusia, bukan inspect map mentah.
+  defp format_export_filters(filters) when is_map(filters) do
+    summary =
+      filters
+      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+      |> Enum.sort_by(fn {key, _value} -> to_string(key) end)
+      |> Enum.map_join("; ", fn {key, value} -> "#{key}: #{format_export_value(value)}" end)
+
+    if summary == "", do: "-", else: summary
+  end
+
+  defp format_export_filters(_filters), do: "-"
+
+  defp format_export_value(true), do: "ya"
+  defp format_export_value(false), do: "tidak"
+
+  defp format_export_value(list) when is_list(list),
+    do: Enum.map_join(list, ", ", &format_export_value/1)
+
+  defp format_export_value(value), do: to_string(value)
 
   # Detail audit lama -> baru terbaca manusia, bukan inspect map mentah.
   defp format_detail(detail) when is_map(detail) do

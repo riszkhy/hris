@@ -107,8 +107,9 @@ defmodule Hris.Overtime do
   @doc """
   Total menit disetujui per karyawan untuk bulan `month` ("YYYY-MM",
   waktu Jakarta). Mengembalikan `[%{employee, minutes}]` terurut nama.
+  Opsi `:department_id` (Sprint 11 export) membatasi departemen.
   """
-  def approved_totals_by_employee(month) do
+  def approved_totals_by_employee(month, opts \\ []) do
     case month_bounds_utc(month) do
       nil ->
         []
@@ -123,6 +124,7 @@ defmodule Hris.Overtime do
           order_by: [asc: e.name],
           select: {e, r.planned_start_at, r.planned_end_at}
         )
+        |> filter_totals_department(Keyword.get(opts, :department_id))
         |> Repo.all()
         |> Enum.group_by(fn {employee, _s, _e} -> employee end)
         |> Enum.map(fn {employee, rows} ->
@@ -134,8 +136,21 @@ defmodule Hris.Overtime do
           %{employee: employee, minutes: minutes}
         end)
         |> Enum.sort_by(& &1.employee.name)
+        |> Enum.map(fn row ->
+          %{row | employee: Repo.preload(row.employee, :department)}
+        end)
     end
   end
+
+  defp filter_totals_department(query, department_id)
+       when is_integer(department_id) or is_binary(department_id) do
+    case Integer.parse(to_string(department_id)) do
+      {id, ""} -> where(query, [_r, e], e.department_id == ^id)
+      _ -> query
+    end
+  end
+
+  defp filter_totals_department(query, _department_id), do: query
 
   # Batas bulan kalender Jakarta yang memuat `reference` (UTC),
   # dikembalikan sebagai {awal_bulan_utc, awal_bulan_berikutnya_utc}.
@@ -244,14 +259,24 @@ defmodule Hris.Overtime do
   end
 
   defp preload_request(request) do
-    Repo.preload(request, [:supervisor, employee: [:department, :position]])
+    Repo.preload(request, [
+      :supervisor,
+      :supervisor_decided_by,
+      :hr_decided_by,
+      employee: [:department, :position]
+    ])
   end
 
   defp base_query do
     from r in Request,
       join: e in Employee,
       on: e.id == r.employee_id,
-      preload: [:supervisor, employee: [:department, :position]]
+      preload: [
+        :supervisor,
+        :supervisor_decided_by,
+        :hr_decided_by,
+        employee: [:department, :position]
+      ]
   end
 
   @doc "Pengajuan milik seorang karyawan, terbaru dulu (hanya miliknya)."

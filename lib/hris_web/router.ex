@@ -237,10 +237,13 @@ defmodule HrisWeb.Router do
   end
 
   # Unduhan template CSV impor: controller, plug izin server-side.
+  # Unduhan laporan (Sprint 11): controller, permission export
+  # diperiksa per laporan di controller (payroll terpisah).
   scope "/hr", HrisWeb.Hr do
     pipe_through [:browser, :require_authenticated_user]
 
     get "/impor-karyawan/template", EmployeeImportController, :template
+    get "/laporan/:report", ReportExportController, :download
   end
 
   ## Setting (Sprint 10): khusus System Admin, handle semua menu.

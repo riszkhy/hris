@@ -7,6 +7,9 @@ defmodule HrisWeb.Hr.LeaveLive.Index do
   """
   use HrisWeb, :live_view
 
+  import HrisWeb.ReportExportComponents
+
+  alias Hris.Attendance
   alias Hris.Employees
   alias Hris.Leave
   alias Hris.Leave.Request
@@ -17,7 +20,16 @@ defmodule HrisWeb.Hr.LeaveLive.Index do
      socket
      |> assign(:page_title, "Cuti & Izin")
      |> assign(:departments, Employees.list_departments())
-     |> assign(:filters, %{"status" => "", "leave_type" => "", "department_id" => ""})
+     # Rentang tanggal + tahun saldo (Sprint 11 export): rentang
+     # menyaring riwayat layar, tahun hanya untuk dataset saldo laporan.
+     |> assign(:filters, %{
+       "status" => "",
+       "leave_type" => "",
+       "department_id" => "",
+       "date_from" => "",
+       "date_to" => "",
+       "year" => to_string(Attendance.jakarta_today().year)
+     })
      |> load()}
   end
 
@@ -31,13 +43,23 @@ defmodule HrisWeb.Hr.LeaveLive.Index do
       Leave.list_requests(
         status: filters["status"],
         leave_type: filters["leave_type"],
-        department_id: filters["department_id"]
+        department_id: filters["department_id"],
+        date_from: parse_date(filters["date_from"]),
+        date_to: parse_date(filters["date_to"])
       )
     )
   end
 
+  defp parse_date(value) do
+    case Date.from_iso8601(value || "") do
+      {:ok, date} -> date
+      _ -> nil
+    end
+  end
+
   @impl true
   def handle_event("filter", %{"filters" => filters}, socket) do
+    filters = Map.merge(socket.assigns.filters, filters)
     {:noreply, socket |> assign(:filters, filters) |> load()}
   end
 
@@ -188,7 +210,53 @@ defmodule HrisWeb.Hr.LeaveLive.Index do
               </option>
             </select>
           </label>
+          <label class="form-control">
+            <span class="label-text">Tanggal mulai</span>
+            <input
+              type="date"
+              name="filters[date_from]"
+              value={@filters["date_from"]}
+              class="input input-bordered"
+              id="leave-filter-date-from"
+            />
+          </label>
+          <label class="form-control">
+            <span class="label-text">Tanggal selesai</span>
+            <input
+              type="date"
+              name="filters[date_to]"
+              value={@filters["date_to"]}
+              class="input input-bordered"
+              id="leave-filter-date-to"
+            />
+          </label>
+          <label class="form-control">
+            <span class="label-text">Tahun saldo (laporan)</span>
+            <input
+              type="number"
+              name="filters[year]"
+              value={@filters["year"]}
+              min="2000"
+              max="2100"
+              class="input input-bordered w-32"
+              id="leave-filter-year"
+            />
+          </label>
         </.form>
+
+        <div class="mt-3">
+          <.report_export_button
+            :if={Hris.Authorization.can?(@current_scope.user, "reports.export")}
+            id="unduh-laporan-cuti"
+            report="cuti"
+            params={@filters}
+            datasets={[
+              {"pengajuan", "Pengajuan"},
+              {"saldo", "Saldo cuti"}
+            ]}
+            pdf_note="PDF ringkas: pengajuan tanpa alasan/penyetuju, lalu saldo penuh. Detail lengkap di CSV/XLSX."
+          />
+        </div>
 
         <p :if={@requests == []} id="leave-history-empty" class="text-sm mt-3">
           Tidak ada pengajuan sesuai filter.

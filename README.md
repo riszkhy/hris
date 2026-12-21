@@ -502,3 +502,29 @@ hadir, batas harian <21 hari/bulan, payroll pokok + tunjangan + makan +
 transport (makan/transport per hari hadir), cut-off 21–20, gajian dan
 slip tanggal 25, BPJS ikut standar, potongan lain hanya PPh 21.
 Detail lengkapnya di BRD/SRS, bukan di README ini.
+
+## Sprint 11 — Export/laporan (FR-09, disetujui Riszkhy 21 Des 2026)
+
+Enam laporan dari layar sumber masing-masing (tombol "Unduh
+Laporan" membawa filter layar saat itu): absensi
+(`/hr/absensi`, filter kini rentang tanggal), lembur (pengajuan +
+ringkasan total disetujui), cuti (pengajuan + saldo, query saldo
+baca-saja — export tidak membuat baris saldo), payroll satu run
+(rincian slip + baris TOTAL + dataset "Belum Ada Slip"; run draf
+boleh di-export berlabel draf), data karyawan (tanpa gaji/email
+akun), pemantauan Harian 21 hari. Format CSV + XLSX semua laporan
+(dataset ganda: XLSX dua sheet, CSV dua berkas terpisah), PDF
+arsip resmi (ringkas untuk lembur/cuti/payroll). Endpoint
+`GET /hr/laporan/:report?format=csv|xlsx|pdf`.
+
+Permission baru `reports.export` dan `reports.export_payroll`
+(total 22), bawaan HR + System Admin saja (OI-16; atasan/karyawan
+tidak). Migrasi menyisipkan dua permission itu ke role HR/System
+Admin yang sudah ada di database live. Setiap unduhan tercatat di
+`report_export_logs` sebelum berkas dikirim dan tampil di Setting
+→ Audit ("Unduhan Laporan"). Batas rentang tanggal 366 hari dan
+50.000 baris per berkas; sel teks diawali `= + - @` diberi awalan
+`'` (pengaman formula injection CSV/XLSX); tanpa koordinat GPS,
+kunci selfie/surat dokter, atau komponen gaji di laporan selain
+payroll. Library murni Elixir tanpa binary eksternal:
+`nimble_csv`, `elixlsx`, `pdf`.

@@ -68,13 +68,15 @@ defmodule Hris.Employees do
   Daftar karyawan dengan pencarian dan filter opsional.
 
   Opsi: `:search` (nama atau kode/NIK, case-insensitive), `:status`
-  (`"tetap" | "kontrak" | "harian"`), `:department_id`.
+  (`"tetap" | "kontrak" | "harian"`), `:department_id`, `:active`
+  (`true`/`false`; kosong = semua, Sprint 11 export).
   """
   def list_employees(opts \\ []) do
     Employee
     |> filter_search(Keyword.get(opts, :search))
     |> filter_status(Keyword.get(opts, :status))
     |> filter_department(Keyword.get(opts, :department_id))
+    |> filter_active(Keyword.get(opts, :active))
     |> order_by([e], asc: e.name)
     |> preload([:department, :position, :supervisor, :user])
     |> Repo.all()
@@ -108,6 +110,11 @@ defmodule Hris.Employees do
   end
 
   defp filter_department(query, _), do: query
+
+  defp filter_active(query, active) when is_boolean(active),
+    do: where(query, [e], e.active == ^active)
+
+  defp filter_active(query, _active), do: query
 
   def get_employee!(id) do
     Employee

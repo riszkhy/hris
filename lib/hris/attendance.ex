@@ -408,17 +408,20 @@ defmodule Hris.Attendance do
   end
 
   @doc """
-  Rekap absensi HR. Opsi: `:date` (tanggal atribusi), `:search`
-  (nama/kode), `:department_id`, `:status`, `:limit`.
+  Rekap absensi HR. Opsi: `:date` (tanggal atribusi) atau rentang
+  `:date_from`/`:date_to` (Sprint 11 export), `:search` (nama/kode),
+  `:department_id`, `:status`, `:limit`, `:order` (`:asc` kronologis
+  untuk laporan; bawaan layar terbaru dulu).
   """
   def list_recap(opts \\ []) do
     Attendance
     |> join(:inner, [a], e in assoc(a, :employee))
     |> filter_recap_date(Keyword.get(opts, :date))
+    |> filter_recap_range(Keyword.get(opts, :date_from), Keyword.get(opts, :date_to))
     |> filter_recap_search(Keyword.get(opts, :search))
     |> filter_recap_department(Keyword.get(opts, :department_id))
     |> filter_recap_status(Keyword.get(opts, :status))
-    |> order_by([a, e], desc: a.attendance_date, asc: e.name)
+    |> recap_order(Keyword.get(opts, :order))
     |> limit(^Keyword.get(opts, :limit, 200))
     |> preload([:shift, employee: [:department]])
     |> Repo.all()
@@ -428,6 +431,24 @@ defmodule Hris.Attendance do
     do: where(query, [a], a.attendance_date == ^date)
 
   defp filter_recap_date(query, _), do: query
+
+  defp filter_recap_range(query, %Date{} = from, %Date{} = to) do
+    where(query, [a], a.attendance_date >= ^from and a.attendance_date <= ^to)
+  end
+
+  defp filter_recap_range(query, %Date{} = from, _to),
+    do: where(query, [a], a.attendance_date >= ^from)
+
+  defp filter_recap_range(query, _from, %Date{} = to),
+    do: where(query, [a], a.attendance_date <= ^to)
+
+  defp filter_recap_range(query, _from, _to), do: query
+
+  defp recap_order(query, :asc),
+    do: order_by(query, [a, e], asc: a.attendance_date, asc: e.name)
+
+  defp recap_order(query, _order),
+    do: order_by(query, [a, e], desc: a.attendance_date, asc: e.name)
 
   defp filter_recap_search(query, search) when is_binary(search) do
     case String.trim(search) do

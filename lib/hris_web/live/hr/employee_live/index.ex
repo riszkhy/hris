@@ -1,6 +1,8 @@
 defmodule HrisWeb.Hr.EmployeeLive.Index do
   use HrisWeb, :live_view
 
+  import HrisWeb.ReportExportComponents
+
   alias Hris.Employees
   alias Hris.Employees.Employee
 
@@ -12,7 +14,14 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
      socket
      |> assign(:page_title, "Data Karyawan")
      |> assign(:departments, Employees.list_departments())
-     |> assign(:filter, %{"search" => "", "status" => "", "department_id" => ""})
+     # "active" kosong = semua (Sprint 11 export); "true"/"false"
+     # menyaring layar dan laporan data karyawan yang sama.
+     |> assign(:filter, %{
+       "search" => "",
+       "status" => "",
+       "department_id" => "",
+       "active" => ""
+     })
      # List terpisah untuk kartu mobile; stream hanya dirender sekali (tabel desktop).
      |> assign(:employee_list, employees)
      |> stream(:employees, employees)}
@@ -20,11 +29,14 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
 
   @impl true
   def handle_event("filter", %{"filter" => filter}, socket) do
+    filter = Map.merge(socket.assigns.filter, filter)
+
     employees =
       Employees.list_employees(
         search: filter["search"],
         status: filter["status"],
-        department_id: filter["department_id"]
+        department_id: filter["department_id"],
+        active: parse_active(filter["active"])
       )
 
     {:noreply,
@@ -52,6 +64,10 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
       {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin menghapus karyawan.")}
     end
   end
+
+  defp parse_active("true"), do: true
+  defp parse_active("false"), do: false
+  defp parse_active(_other), do: nil
 
   defp status_badge(assigns) do
     ~H"""
@@ -105,8 +121,25 @@ defmodule HrisWeb.Hr.EmployeeLive.Index do
             prompt="Semua departemen"
             options={Enum.map(@departments, &{&1.name, &1.id})}
           />
+          <.input
+            name="filter[active]"
+            value={@filter["active"]}
+            type="select"
+            label="Keaktifan"
+            prompt="Semua (aktif & nonaktif)"
+            options={[{"Aktif", "true"}, {"Nonaktif", "false"}]}
+          />
         </div>
       </.form>
+
+      <div class="mt-3">
+        <.report_export_button
+          :if={Hris.Authorization.can?(@current_scope.user, "reports.export")}
+          id="unduh-laporan-karyawan"
+          report="karyawan"
+          params={@filter}
+        />
+      </div>
 
       <%!-- HP: kartu per karyawan, aksi mudah disentuh (poles mobile 16 Des 2026) --%>
       <div class="mt-3 space-y-3 md:hidden">
