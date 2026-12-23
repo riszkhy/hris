@@ -129,6 +129,12 @@ defmodule HrisWeb.Router do
       # Pelatihan Bawahan (FR-14 Sprint 16): login wajib; hanya
       # peserta bawahan langsung, murni baca, tanpa biaya.
       live "/atasan/pelatihan", Atasan.TrainingLive.Index, :index
+      # Onboarding Saya (FR-15 Sprint 17): login wajib, hanya
+      # onboarding berjalan diri sendiri + tugas yang ditunjuk.
+      live "/onboarding-saya", OnboardingSayaLive, :index
+      # Onboarding Bawahan (FR-15 Sprint 17): login wajib; hanya
+      # bawahan snapshot yang onboardingnya berjalan.
+      live "/atasan/onboarding", Atasan.OnboardingLive.Index, :index
       # Appraisal Bawahan (FR-13 Sprint 15): login wajib; hanya
       # peserta yang dinilai user login + hasil terbit bawahan
       # langsung, ditegakkan access/2 konteks.
@@ -344,6 +350,33 @@ defmodule HrisWeb.Router do
       live "/pelatihan/sesi/baru", TrainingLive.SessionForm, :new
       live "/pelatihan/sesi/:id", TrainingLive.SessionShow, :show
       live "/pelatihan/sesi/:id/edit", TrainingLive.SessionForm, :edit
+    end
+
+    # Onboarding HR (FR-15 Sprint 17): onboarding.view atau
+    # onboarding.manage (manage mengimplikasikan baca); template
+    # khusus manage diperiksa di mount, mutasi di context.
+    live_session :require_onboarding_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, ["onboarding.view", "onboarding.manage"]}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/onboarding", OnboardingLive.Index, :index
+      live "/onboarding/template", OnboardingLive.Templates, :index
+    end
+
+    # Detail onboarding: otorisasi matriks §7.3 di mount
+    # (view/manage, diri sendiri, atasan snapshot, penunjuk akun)
+    # supaya penunjuk/buddy tanpa permission modul tetap bisa
+    # membuka tugasnya; tanpa hak ditolak server-side. Didefinisikan
+    # sesudah /onboarding/template agar "template" tidak tertangkap
+    # sebagai :id.
+    live_session :onboarding_detail,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/onboarding/:id", OnboardingLive.Show, :show
     end
 
     live_session :require_employees_import,

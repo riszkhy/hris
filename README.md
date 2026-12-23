@@ -832,3 +832,66 @@ unduhan pola FR-09. Status: implementasi + test selesai lokal
 21 Des 2026; push/deploy + verifikasi live menyusul oleh parent
 (termasuk upload sertifikat uji nyata sebagai bukti IS3 jalur
 sertifikat pelatihan).
+
+## Sprint 17 — Onboarding Karyawan (FR-15, disetujui Riszkhy 23 Des 2026)
+
+Checklist kesiapan karyawan baru satu daftar yang sama untuk HR,
+atasan, dan karyawan. Template checklist disunting HR
+(tambah/ubah/hapus/nonaktifkan tugas di `/hr/onboarding/template`)
+dengan satu template bawaan manufaktur 12 tugas ter-seed idempoten
+saat bootstrap (kontrak -3 hari khusus Tetap/Kontrak, dokumen
+wajib, akun aktif, shift terassign, APD/seragam label "Gudang
+APD", pengenalan K3, pengenalan departemen, buddy +1 hari,
+terdaftar pelatihan wajib +7 hari, penjelasan aturan, evaluasi
+minggu pertama, konfirmasi kesiapan +30 hari); suntingan HR tidak
+ditimpa seed/deploy dan tidak mengubah onboarding berjalan karena
+tugas tersalin snapshot saat dimulai (tenggat relatif tanggal
+mulai kerja, saring per status karyawan). Satu onboarding berjalan
+per karyawan ditegakkan partial unique index database; progres
+persen dihitung saat dibaca, badge lewat tenggat dari tanggal
+Jakarta.
+
+Pemicu: konversi rekrutmen memulai onboarding otomatis dalam
+transaksi yang sama (checkbox "Mulai onboarding" tercentang
+default, bisa dimatikan; template kosong/gagal tidak menggagalkan
+konversi — log + kabar ke HR, mulai manual menyusul). Karyawan
+manual/impor tidak otomatis; HR memulai manual dari daftar
+onboarding atau panel halaman karyawan. Offboarding terpisah
+(OI-36), tidak dibangun di sprint ini; tidak ada role IT baru
+(OI-38, tugas label bebas dicentang HR), buddy cukup penunjuk
+akun opsional per tugas (OI-39).
+
+Empat tugas otomatis dihitung dari data nyata setiap dibaca dan
+tidak bisa dicentang manual: dokumen wajib lengkap
+(`Documents.completeness/1`, rincian jenis kurang hanya ke pihak
+berhak dokumen), akun aktif + password sementara diganti, shift
+terassign mencakup hari ini/tanggal mulai, terdaftar pelatihan
+wajib yang berlaku (tidak ada yang berlaku = terpenuhi
+berpenanda). Data pendukung hilang sesudah terpenuhi tampil
+kembali belum selesai berpenanda pernah terpenuhi; worker harian
+mencatat pertama terpenuhi, menandai onboarding selesai, dan
+membuka kembali yang datanya hilang. Tugas manual dicentang
+penanggung jawabnya (HR/atasan snapshot/karyawan/label oleh HR,
+penunjuk akun ikut boleh); lewati hanya HR beralasan, buka
+kembali beralasan, batal/selesai manual HR beralasan, semua masuk
+riwayat onboarding.
+
+Permission baru `onboarding.view` + `onboarding.manage` (total
+**33**), bawaan HR + System Admin, migrasi menyisipkan ke role
+live pola Sprint 11/13/14/15/16; atasan/karyawan/penunjuk akun
+lewat hubungan karyawan satu fungsi otorisasi. Layar HR
+`/hr/onboarding` (daftar + filter + mulai manual), detail
+`/hr/onboarding/:id`, template, panel halaman karyawan, panel
+dashboard (berjalan, lewat tenggat, karyawan mulai 7 hari ke
+depan belum dimulai onboardingnya), Onboarding Saya (menu hanya
+bila berjalan, bottom nav tetap 6), Onboarding Bawahan.
+Notifikasi kategori baru `onboarding` + pengingat tenggat
+H-1/hari-H/lewat bucket worker Reminders + ringkasan mingguan HR,
+email tanpa catatan/alasan. Laporan onboarding daftar + tugas
+CSV/XLSX, PDF daftar ringkas, permission `reports.export` +
+`onboarding.view`, audit unduhan, tanpa catatan/alasan. Status:
+implementasi + test selesai lokal 23 Des 2026; push/deploy +
+verifikasi live menyusul oleh parent (menu Onboarding HR,
+template bawaan ter-seed, mulai onboarding karyawan uji lalu
+batalkan beralasan — jangan onboarding karyawan riil sebagai uji
+tanpa sepengetahuan HR).

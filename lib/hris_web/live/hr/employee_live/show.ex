@@ -1,8 +1,11 @@
 defmodule HrisWeb.Hr.EmployeeLive.Show do
   use HrisWeb, :live_view
 
+  import HrisWeb.OnboardingComponents
+
   alias Hris.Employees
   alias Hris.Employees.Employee
+  alias Hris.Onboarding
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -18,6 +21,10 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
     # manage; nilai tidak tampil ke pemegang employees.view saja.
     can_appraisal = Hris.Appraisal.can_view?(user)
 
+    # Panel onboarding (Sprint 17) gate onboarding.view/manage.
+    can_onboarding = Onboarding.can_view?(user)
+    onboarding = if can_onboarding, do: Onboarding.latest_for_employee(employee.id)
+
     {:ok,
      socket
      |> assign(:page_title, employee.name)
@@ -31,7 +38,37 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
      |> assign(
        :document_completeness,
        if(can_documents, do: Hris.Documents.completeness(employee))
-     )}
+     )
+     |> assign(:can_onboarding, can_onboarding)
+     |> assign(:can_onboarding_manage, Onboarding.can_manage?(user))
+     |> assign(:onboarding, onboarding)
+     |> assign(
+       :onboarding_entry,
+       onboarding && Onboarding.decorate(onboarding, Hris.Attendance.jakarta_today(), user)
+     )
+     |> assign(:onboarding_start_form, to_form(%{"start_on" => ""}, as: :onboarding_start))}
+  end
+
+  @impl true
+  def handle_event("start_onboarding", %{"onboarding_start" => params}, socket) do
+    user = socket.assigns.current_scope.user
+
+    case Onboarding.start_onboarding(user, socket.assigns.employee.id, params) do
+      {:ok, onboarding} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Onboarding #{onboarding.snapshot_name} dimulai.")
+         |> push_navigate(to: ~p"/hr/onboarding/#{onboarding.id}")}
+
+      {:error, {:already_running, onboarding}} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, error_message({:already_running, onboarding}))
+         |> push_navigate(to: ~p"/hr/onboarding/#{onboarding.id}")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, error_message(reason))}
+    end
   end
 
   defp fmt_date(nil), do: "—"
@@ -95,6 +132,59 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
           </span>
         </:item>
       </.list>
+
+      <section :if={@can_onboarding} id="employee-onboarding" class="mt-6 space-y-2">
+        <h2 class="text-lg font-semibold">Onboarding</h2>
+        <div :if={@onboarding_entry} class="space-y-2 rounded-box bg-base-200/60 p-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <.onboarding_status_badge status={@onboarding.status} />
+            <span class="text-sm">
+              mulai kerja {Onboarding.format_date(@onboarding.start_on)} · {Hris.Onboarding.EmployeeOnboarding.source_label(
+                @onboarding.source
+              )}
+            </span>
+            <.link
+              navigate={~p"/hr/onboarding/#{@onboarding.id}"}
+              id="employee-onboarding-link"
+              class="btn btn-primary btn-soft btn-sm min-h-11"
+            >
+              Lihat checklist
+            </.link>
+          </div>
+          <.progress_bar entry={@onboarding_entry} />
+        </div>
+        <div :if={is_nil(@onboarding_entry)} class="rounded-box bg-base-200/60 p-4">
+          <p class="text-sm">Karyawan ini belum pernah onboarding.</p>
+          <.form
+            :if={@can_onboarding_manage}
+            for={@onboarding_start_form}
+            id="employee-onboarding-start-form"
+            phx-submit="start_onboarding"
+            class="mt-3 flex flex-wrap items-end gap-2"
+          >
+            <.input
+              field={@onboarding_start_form[:start_on]}
+              type="date"
+              label="Tanggal mulai kerja (kosong = tanggal masuk)"
+            />
+            <button type="submit" class="btn btn-primary min-h-11">Mulai Onboarding</button>
+          </.form>
+        </div>
+        <.form
+          :if={@onboarding_entry && @onboarding.status != "berjalan" && @can_onboarding_manage}
+          for={@onboarding_start_form}
+          id="employee-onboarding-restart-form"
+          phx-submit="start_onboarding"
+          class="flex flex-wrap items-end gap-2"
+        >
+          <.input
+            field={@onboarding_start_form[:start_on]}
+            type="date"
+            label="Mulai onboarding lagi (transfer/kembali bekerja)"
+          />
+          <button type="submit" class="btn btn-outline min-h-11">Mulai Lagi</button>
+        </.form>
+      </section>
 
       <section :if={@can_appraisal} id="employee-appraisal-history" class="mt-6 space-y-2">
         <h2 class="text-lg font-semibold">Riwayat Appraisal</h2>

@@ -11,7 +11,8 @@ defmodule Hris.Reports.ExportLog do
   @reports ~w(absensi lembur lembur_ringkasan cuti cuti_saldo payroll
               payroll_belum_ada_slip karyawan harian21 rekrutmen appraisal
               appraisal_distribusi appraisal_ringkasan pelatihan_sesi
-              pelatihan_peserta pelatihan_kepatuhan pelatihan_kepatuhan_ringkasan)
+              pelatihan_peserta pelatihan_kepatuhan pelatihan_kepatuhan_ringkasan
+              onboarding onboarding_tugas)
   @formats ~w(csv xlsx pdf)
 
   schema "report_export_logs" do

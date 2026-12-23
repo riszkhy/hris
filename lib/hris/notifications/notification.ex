@@ -34,9 +34,14 @@ defmodule Hris.Notifications.Notification do
     training_session_cancelled training_session_reminder
     training_completion_recorded training_certificate_archived
     training_compliance_summary
+    onboarding_started onboarding_start_failed
+    onboarding_task_completed onboarding_task_skipped
+    onboarding_task_reopened onboarding_auto_task_completed
+    onboarding_completed onboarding_cancelled onboarding_reopened
+    onboarding_task_reminder onboarding_overdue_summary
   )
 
-  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan)
+  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding)
 
   schema "notifications" do
     field :event_type, :string
@@ -65,6 +70,7 @@ defmodule Hris.Notifications.Notification do
   def category_label("rekrutmen"), do: "Rekrutmen"
   def category_label("appraisal"), do: "Appraisal"
   def category_label("pelatihan"), do: "Pelatihan"
+  def category_label("onboarding"), do: "Onboarding"
   def category_label(other), do: other
 
   def changeset(notification, attrs) do

@@ -48,13 +48,21 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         Hris.Training.dashboard_panel(summary.today)
       end
 
+    # Panel onboarding (Sprint 17) hanya pemegang onboarding.view/
+    # manage; nama + progres + tautan pola antrean HR lain.
+    onboarding_panel =
+      if Hris.Onboarding.can_view?(user) do
+        Hris.Onboarding.dashboard_panel(summary.today)
+      end
+
     {:ok,
      socket
      |> assign(:summary, summary)
      |> assign(:documents_panel, documents_panel)
      |> assign(:recruitment_panel, recruitment_panel)
      |> assign(:appraisal_panel, appraisal_panel)
-     |> assign(:training_panel, training_panel)}
+     |> assign(:training_panel, training_panel)
+     |> assign(:onboarding_panel, onboarding_panel)}
   end
 
   @impl true
@@ -376,6 +384,67 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
               Tidak ada sesi lewat jadwal, sertifikat belum terarsip, atau kepatuhan tertunggak.
             </li>
           </ul>
+        </div>
+      </section>
+
+      <section
+        :if={@onboarding_panel}
+        id="dashboard-onboarding"
+        class="rounded-box bg-base-200/60 p-4"
+      >
+        <h2 class="pb-2 font-semibold">
+          <.link navigate={~p"/hr/onboarding"} class="hover:underline">Onboarding</.link>
+          <span class="badge badge-primary badge-sm">{@onboarding_panel.running_count} berjalan</span>
+          <span :if={@onboarding_panel.overdue_count > 0} class="badge badge-error badge-sm">
+            {@onboarding_panel.overdue_count} tugas lewat tenggat
+          </span>
+        </h2>
+        <div class="grid gap-4 lg:grid-cols-2">
+          <div>
+            <h3 class="text-sm font-medium">Onboarding berjalan</h3>
+            <p :if={@onboarding_panel.running == []} class="mt-1 text-sm">
+              Tidak ada onboarding berjalan.
+            </p>
+            <ul class="mt-1 space-y-1 text-sm">
+              <li :for={entry <- @onboarding_panel.running}>
+                <.link
+                  navigate={~p"/hr/onboarding/#{entry.onboarding.id}"}
+                  class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+                >
+                  <span class="font-medium">{entry.onboarding.snapshot_name}</span>
+                  <span>{entry.done}/{entry.total} tugas · {entry.progress_percent}%</span>
+                  <span :if={entry.overdue_count > 0} class="badge badge-error badge-sm">
+                    {entry.overdue_count} lewat tenggat
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h3 class="text-sm font-medium">
+              Mulai 7 hari ke depan, onboarding belum dimulai
+              <span class="badge badge-warning badge-sm">
+                {@onboarding_panel.starting_soon_count}
+              </span>
+            </h3>
+            <p :if={@onboarding_panel.starting_soon == []} class="mt-1 text-sm">
+              Semua karyawan yang mulai minggu ini sudah punya onboarding.
+            </p>
+            <ul class="mt-1 space-y-1 text-sm">
+              <li :for={employee <- @onboarding_panel.starting_soon}>
+                <.link
+                  navigate={~p"/hr/onboarding?employee_id=#{employee.id}"}
+                  class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+                >
+                  <span class="font-medium">{employee.name}</span>
+                  <span>
+                    mulai {Calendar.strftime(employee.hire_date, "%d/%m/%Y")}
+                    <span :if={employee.department}>· {employee.department.name}</span>
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
     </Layouts.app>

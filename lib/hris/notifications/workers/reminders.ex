@@ -24,6 +24,10 @@ defmodule Hris.Notifications.Workers.Reminders do
   - Appraisal (FR-13 Sprint 15): pengingat batas tahap H-7/H-1/
     lewat ke pihak yang belum mengisi (lewat juga appraisal.view),
     dedupe per peserta + tahap + jarak, tanpa nilai di email.
+  - Onboarding (FR-15 Sprint 17): sinkron tugas otomatis dari data
+    nyata (catat terpenuhi/selesai/buka kembali), pengingat tenggat
+    H-1/hari-H/lewat bucket ke penanggung jawab, ringkasan mingguan
+    lewat tenggat ke onboarding.manage tanpa nama di email.
   - Pelatihan (FR-14 Sprint 16): pengingat sesi H-3/H-1 ke peserta
     terdaftar (bukan daftar tunggu/batal) + ringkasan kepatuhan
     pelatihan wajib maks 1x/minggu/katalog ke training.view dan
@@ -94,6 +98,11 @@ defmodule Hris.Notifications.Workers.Reminders do
         today |> Hris.Training.send_session_reminders() |> stringify_counts(),
       "training_compliance" =>
         today |> Hris.Training.send_compliance_summaries() |> stringify_counts(),
+      "onboarding_sync" => today |> Hris.Onboarding.sync_auto_tasks() |> stringify_counts(),
+      "onboarding_reminders" =>
+        today |> Hris.Onboarding.send_task_reminders() |> stringify_counts(),
+      "onboarding_overdue_summary" =>
+        today |> Hris.Onboarding.send_overdue_summary() |> stringify_counts(),
       "retention_deleted" => retention(today, now)
     }
 

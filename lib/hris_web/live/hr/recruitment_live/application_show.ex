@@ -80,7 +80,10 @@ defmodule HrisWeb.Hr.RecruitmentLive.ApplicationShow do
           "department_id" =>
             (offer && offer.department_id) || application.job_opening.department_id,
           "position_id" => (offer && offer.position_id) || application.job_opening.position_id,
-          "supervisor_id" => offer && offer.supervisor_id
+          "supervisor_id" => offer && offer.supervisor_id,
+          # Sprint 17: onboarding otomatis tercentang default,
+          # bisa dimatikan HR untuk kasus khusus (OI-40).
+          "start_onboarding" => "true"
         },
         as: :convert
       )
@@ -253,12 +256,22 @@ defmodule HrisWeb.Hr.RecruitmentLive.ApplicationShow do
     user = socket.assigns.current_scope.user
 
     case Recruitment.convert_to_employee(user, socket.assigns.application, params) do
-      {:ok, %{employee: employee}} ->
+      {:ok, %{employee: employee} = result} ->
+        onboarding_note =
+          case Map.get(result, :onboarding) do
+            nil ->
+              "Onboarding tidak dimulai otomatis; mulai manual dari menu Onboarding bila perlu."
+
+            _onboarding ->
+              "Onboarding karyawan baru sudah dimulai dari template bawaan."
+          end
+
         {:noreply,
          socket
          |> put_flash(
            :info,
-           "Konversi selesai: karyawan #{employee.employee_code}. Akun pengguna dibuat lewat registrasi + persetujuan System Admin, lalu dihubungkan di Setting → Pengguna."
+           "Konversi selesai: karyawan #{employee.employee_code}. #{onboarding_note} " <>
+             "Akun pengguna dibuat lewat registrasi + persetujuan System Admin, lalu dihubungkan di Setting → Pengguna."
          )
          |> reload()}
 
@@ -756,7 +769,8 @@ defmodule HrisWeb.Hr.RecruitmentLive.ApplicationShow do
       >
         <h2 class="font-semibold">Konversi Jadi Karyawan</h2>
         <p class="pt-1 text-sm text-base-content/70">
-          Satu transaksi: data karyawan + CV menjadi dokumen karyawan.
+          Satu transaksi: data karyawan + CV menjadi dokumen karyawan +
+          onboarding dari template bawaan (bisa dimatikan di bawah).
           Nominal offer tidak otomatis menjadi konfigurasi gaji payroll;
           akun pengguna dibuat lewat registrasi + persetujuan System Admin.
         </p>
@@ -795,6 +809,13 @@ defmodule HrisWeb.Hr.RecruitmentLive.ApplicationShow do
             prompt="— tanpa atasan —"
             options={@supervisors}
           />
+          <div class="sm:col-span-2">
+            <.input
+              field={@convert_form[:start_onboarding]}
+              type="checkbox"
+              label="Mulai onboarding karyawan baru"
+            />
+          </div>
           <div class="sm:col-span-2">
             <button
               type="submit"

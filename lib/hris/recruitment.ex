@@ -1193,6 +1193,13 @@ defmodule Hris.Recruitment do
   + CV disalin ke kunci dokumen karyawan baru (jenis lainnya
   "CV lamaran") + tautan balik. Hanya sekali. Nominal offer tidak
   menjadi konfigurasi gaji. Akun pengguna tidak dibuat otomatis.
+
+  Sprint 17 (FR-15, OI-40): dalam transaksi yang sama onboarding
+  dimulai otomatis dari template bawaan (`start_on = hire_date`),
+  kecuali `attrs["start_onboarding"]` dimatikan ("false"/false).
+  Template kosong/gagal tidak menggagalkan konversi — dicatat log
+  + kabar ke HR, onboarding bisa dimulai manual menyusul. Hasil
+  memuat `:onboarding` (atau nil).
   """
   def convert_to_employee(actor, %Application{} = application, attrs) do
     attrs = stringify_keys(attrs)
@@ -1258,8 +1265,22 @@ defmodule Hris.Recruitment do
                   conversion_note(employee, offer, employee_attrs)
                 )
 
+                onboarding =
+                  if start_onboarding?(attrs) do
+                    {:ok, onboarding} =
+                      Hris.Onboarding.start_from_recruitment(actor, employee)
+
+                    onboarding
+                  end
+
                 notify_converted(updated, employee, actor)
-                {:ok, %{application: preload_application(updated), employee: employee}}
+
+                {:ok,
+                 %{
+                   application: preload_application(updated),
+                   employee: employee,
+                   onboarding: onboarding
+                 }}
               end
             end)
 
@@ -1278,6 +1299,12 @@ defmodule Hris.Recruitment do
     else
       {:error, employee_changeset}
     end
+  end
+
+  # Checkbox "Mulai onboarding" form konversi tercentang default;
+  # hanya nilai eksplisit mati yang melewatkan pemicu otomatis.
+  defp start_onboarding?(attrs) do
+    attrs["start_onboarding"] not in [false, "false", "0", "off"]
   end
 
   # Riwayat konversi mencatat selisih dari offer yang diterima

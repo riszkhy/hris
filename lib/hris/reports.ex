@@ -23,6 +23,7 @@ defmodule Hris.Reports do
     Leave,
     Overtime,
     Payroll,
+    Onboarding,
     Recruitment,
     Repo,
     Training
@@ -38,7 +39,7 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen appraisal pelatihan)
+  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen appraisal pelatihan onboarding)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
@@ -51,6 +52,10 @@ defmodule Hris.Reports do
       "sesi" => "pelatihan_sesi",
       "peserta" => "pelatihan_peserta",
       "kepatuhan" => "pelatihan_kepatuhan"
+    },
+    "onboarding" => %{
+      "daftar" => "onboarding",
+      "tugas" => "onboarding_tugas"
     }
   }
 
@@ -63,7 +68,8 @@ defmodule Hris.Reports do
     "harian21" => "Laporan Pemantauan Harian 21 Hari",
     "rekrutmen" => "Laporan Rekrutmen",
     "appraisal" => "Laporan Appraisal",
-    "pelatihan" => "Laporan Pelatihan"
+    "pelatihan" => "Laporan Pelatihan",
+    "onboarding" => "Laporan Onboarding"
   }
 
   @orientations %{
@@ -75,7 +81,8 @@ defmodule Hris.Reports do
     "harian21" => :portrait,
     "rekrutmen" => :landscape,
     "appraisal" => :landscape,
-    "pelatihan" => :landscape
+    "pelatihan" => :landscape,
+    "onboarding" => :landscape
   }
 
   @source_paths %{
@@ -87,7 +94,8 @@ defmodule Hris.Reports do
     "harian21" => "/hr/harian-21",
     "rekrutmen" => "/hr/rekrutmen",
     "appraisal" => "/hr/appraisal",
-    "pelatihan" => "/hr/pelatihan"
+    "pelatihan" => "/hr/pelatihan",
+    "onboarding" => "/hr/onboarding"
   }
 
   def report_keys, do: @report_keys
@@ -114,6 +122,10 @@ defmodule Hris.Reports do
   # Pelatihan (Sprint 16 §11.2): reports.export DAN training.view —
   # memuat nilai peserta + biaya sesi, khusus pemegang izin modul.
   def permissions_for("pelatihan"), do: ["reports.export", "training.view"]
+
+  # Onboarding (Sprint 17 §9): reports.export DAN onboarding.view;
+  # tanpa catatan tugas/alasan lewati di dataset.
+  def permissions_for("onboarding"), do: ["reports.export", "onboarding.view"]
   def permissions_for(report), do: [permission_for(report)]
 
   @doc """
@@ -218,6 +230,11 @@ defmodule Hris.Reports do
      )}
   end
 
+  # PDF onboarding hanya daftar ringkas; rincian tugas CSV/XLSX.
+  defp select_datasets("onboarding", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key == "onboarding"))}
+  end
+
   defp select_datasets(_report, _format, _dataset_param, datasets), do: {:ok, datasets}
 
   defp check_row_limit(datasets) do
@@ -284,6 +301,7 @@ defmodule Hris.Reports do
   defp build_datasets("rekrutmen", params), do: build_rekrutmen(params)
   defp build_datasets("appraisal", params), do: build_appraisal(params)
   defp build_datasets("pelatihan", params), do: build_pelatihan(params)
+  defp build_datasets("onboarding", params), do: build_onboarding(params)
 
   defp build_absensi(params) do
     today = Attendance.jakarta_today()
@@ -1435,6 +1453,132 @@ defmodule Hris.Reports do
       Training.compliance_status_label(row.status),
       row.last_completion,
       row.certificate_expires_on
+    ]
+  end
+
+  # Laporan onboarding (Sprint 17 §9): daftar per onboarding +
+  # tugas per onboarding terfilter. Permission reports.export +
+  # onboarding.view. Tanpa catatan tugas/alasan lewati/batal.
+  # Keadaan tugas otomatis dihitung dari data nyata hari ini.
+  defp build_onboarding(params) do
+    today = Attendance.jakarta_today()
+
+    with {:ok, date_from} <-
+           parse_date(params["date_from"], Date.add(today, -180), "Tanggal mulai"),
+         {:ok, date_to} <- parse_date(params["date_to"], Date.add(today, 180), "Tanggal selesai"),
+         :ok <- check_range(date_from, date_to),
+         {:ok, status} <-
+           parse_choice(
+             params["status"],
+             Onboarding.EmployeeOnboarding.statuses(),
+             "Status onboarding"
+           ),
+         {:ok, department_id} <- parse_department(params["department_id"]) do
+      filters = %{
+        date_from: date_from,
+        date_to: date_to,
+        status: status,
+        department_id: department_id
+      }
+
+      entries = Onboarding.report_entries(filters, today)
+
+      daftar = %Dataset{
+        key: "onboarding",
+        sheet_name: "Onboarding",
+        columns:
+          Dataset.columns([
+            {"Nama", :text, 26},
+            {"Kode Karyawan", :text, 14},
+            {"Departemen", :text, 20},
+            {"Jabatan", :text, 20},
+            {"Status Karyawan", :text, 15},
+            {"Tanggal Mulai", :date, 14},
+            {"Status Onboarding", :text, 16},
+            {"Sumber", :text, 18},
+            {"Progres %", :integer, 10},
+            {"Tugas Selesai", :integer, 13},
+            {"Total Tugas", :integer, 11},
+            {"Lewat Tenggat", :integer, 13},
+            {"Selesai Pada", :datetime, 17}
+          ]),
+        rows: Enum.map(entries, &onboarding_row/1)
+      }
+
+      tugas = %Dataset{
+        key: "onboarding_tugas",
+        sheet_name: "Tugas",
+        columns:
+          Dataset.columns([
+            {"Nama", :text, 26},
+            {"Kode Karyawan", :text, 14},
+            {"Tugas", :text, 42},
+            {"Penanggung Jawab", :text, 18},
+            {"Jenis", :text, 30},
+            {"Tenggat", :date, 12},
+            {"Status Tugas", :text, 14},
+            {"Lewat Tenggat", :text, 13}
+          ]),
+        rows:
+          Enum.flat_map(entries, fn entry ->
+            Enum.map(entry.tasks, &onboarding_task_row(entry, &1))
+          end)
+      }
+
+      {:ok,
+       %{
+         datasets: [daftar, tugas],
+         filters:
+           compact_filters(%{
+             "date_from" => Date.to_iso8601(date_from),
+             "date_to" => Date.to_iso8601(date_to),
+             "status" => status,
+             "department_id" => department_id
+           }),
+         file_filter: nil,
+         filter_summary: "Mulai #{format_date_id(date_from)} s.d. #{format_date_id(date_to)}",
+         note:
+           "Keadaan tugas otomatis dihitung dari data nyata hari ini. " <>
+             "PDF hanya daftar onboarding; rincian tugas hanya CSV/XLSX. " <>
+             "Tanpa catatan tugas dan alasan lewati/batal."
+       }}
+    end
+  end
+
+  defp onboarding_row(entry) do
+    onboarding = entry.onboarding
+    employee = onboarding.employee
+
+    [
+      onboarding.snapshot_name,
+      employee && employee.employee_code,
+      onboarding.snapshot_department,
+      onboarding.snapshot_position,
+      employee && Employee.status_label(employee.status),
+      onboarding.start_on,
+      Onboarding.EmployeeOnboarding.status_label(onboarding.status),
+      Onboarding.EmployeeOnboarding.source_label(onboarding.source),
+      entry.progress_percent,
+      entry.done,
+      entry.total,
+      entry.overdue_count,
+      jakarta(onboarding.completed_at)
+    ]
+  end
+
+  defp onboarding_task_row(entry, task_entry) do
+    onboarding = entry.onboarding
+    task = task_entry.task
+
+    [
+      onboarding.snapshot_name,
+      onboarding.employee && onboarding.employee.employee_code,
+      task.title,
+      Onboarding.Task.assignee_label_text(task),
+      Onboarding.TemplateTask.kind_label(task.kind),
+      task.due_on,
+      Onboarding.Task.status_label(task_entry.status),
+      yes_no(task_entry.overdue)
     ]
   end
 
