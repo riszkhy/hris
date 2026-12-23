@@ -1141,3 +1141,87 @@ build hijau). Status:
 implementasi selesai lokal 23 Des 2026; push/deploy +
 verifikasi live menyusul oleh parent (jangan membuat tukar
 karyawan riil sebagai uji).
+
+## Sprint 21 — K3 Insiden (FR-19, disetujui Riszkhy 23 Des 2026)
+
+Karyawan melaporkan insiden cedera/kerusakan, near-miss, kondisi
+tidak aman, dan tindakan tidak aman dari HP (spesifikasi
+`../files/spesifikasi-sprint-21-k3-insiden-hris-2026-12-23.md`,
+semua default usulan OI-59..OI-66 disetujui): formulir pendek
+`/lapor-k3` (jenis, waktu kejadian bisa mundur dan ditandai
+terlambat, area, departemen bawaan pelapor, uraian, ada korban,
+foto maks 5 validasi dokumen FR-11 persis — 10 MB, magic bytes,
+IS3 private pola `R2_*`, upload diblokir produksi bila storage
+belum S3), snapshot shift pelapor dari penugasan, anti duplikat
+lunak area+jenis 2 jam (peringatan, tetap boleh simpan), rate
+limit 10 laporan/jam/akun. **Pelapor anonim terhadap atasan,
+tercatat sistem** (OI-59): identitas pelapor, rincian korban,
+saksi, uraian, dan foto hanya `k3.manage` + investigator
+ditunjuk; atasan melihat ringkasan + CAPA departemennya
+(`/atasan/k3`), `k3.view` statistik + daftar ringkas, pelapor
+Laporan Saya ringkas — satu fungsi otorisasi `Safety.access/2`
+untuk UI, query, foto (controller terautentikasi + audit akses
+sebelum byte dikirim), dan export. Korban kategori kasar saja
+(bagian tubuh tetap, tindakan pertama, hari kerja hilang manual
+HR OI-64, status kembali bekerja); **diagnosis/rekam medis
+tidak dicatat**. HR/atasan melaporkan atas nama kejadian dengan
+nama pelapor lapangan teks bebas.
+
+Alur baru -> triase -> investigasi -> tindakan_korektif ->
+verifikasi -> ditutup, ditolak/duplikat beralasan (duplikat
+digabung penanda ke laporan utama, tidak dihapus). Triase
+`k3.manage` menetapkan jenis final (berubah wajib beralasan
+tercatat), keparahan per jenis (definisi operasional teks
+konfigurasi HR di layar statistik, bawaan label + contoh
+berlabel contoh — sistem tidak mengarang definisi medis),
+investigator, penanda pelaporan eksternal
+`tidak_perlu`/`perlu_belum`/`sudah` (sistem tidak menyatakan
+tenggat hukum, tidak mengirim ke BPJS/Disnaker), tenggat
+investigasi 7 hari keparahan berat / 14 hari lainnya, target
+triase 1×24 jam (OI-62). Cedera sedang ke atas + potensial
+berat wajib investigasi; ringan/kondisi jalur cepat beralasan.
+Investigasi kronologi, akar masalah kategori (boleh banyak,
+satu utama; `manusia` bukan menyalahkan korban), faktor
+penyumbang, kesimpulan, tanda perlu pelatihan ulang. CAPA
+korektif/preventif berpenanggung jawab (karyawan/akun/label
+bebas), tenggat, bukti catatan dan/atau foto, **verifikasi
+pihak bukan pelaksana** (tolak beralasan membuka lagi + kabar
+penanggung jawab), batal beralasan, tutup hanya sesudah semua
+CAPA terverifikasi atau pernyataan tidak perlu tindakan
+beralasan, buka kembali beralasan, riwayat lengkap. Usulan
+pelatihan ulang menunjuk katalog `keselamatan_k3` +
+karyawan/departemen sasaran, tidak otomatis mendaftarkan
+peserta (OI-32 tetap); tertandai `sudah_ditindaklanjuti` bila
+sasaran terdaftar sesi katalog itu sesudah usulan atau manual
+HR beralasan.
+
+Permission `k3.report` (semua role bawaan) +
+`k3.view`/`k3.manage` (HR + System Admin) 38 → 41, migrasi
+menyisipkan ke role live pola Sprint 11–20, role custom tidak
+berubah (HR bisa membuat role Ahli K3 sendiri), rollback+up
+teruji di atas role lama. Notifikasi kategori `k3`: laporan
+baru langsung ke `k3.manage` (OI-60), eskalasi
+berat/fatal/potensial_berat netral ke semua `k3.view` +
+`k3.manage` (OI-61), pelapor dikabari triase/tutup/tolak
+ringkas, CAPA ditunjuk/verifikasi ditolak, pengingat bucket
+Reminders (triase >1×24 jam, investigasi lewat tenggat, CAPA
+H-3/H-1/lewat, lapor eksternal menua >3 hari); email tanpa
+nama korban/rincian cedera/pelapor/foto. Layar karyawan
+`/lapor-k3` (form + Laporan Saya + CAPA tugas saya), atasan
+`/atasan/k3`, HR `/hr/k3` + detail + `/hr/k3/statistik` pola
+rapihan onboarding (strip ringkasan, kartu mobile, badge
+nowrap, empty state, bottom nav tetap 6), panel dashboard gate
+`k3.view` (belum ditriase, keparahan berat terbuka, CAPA lewat
+tenggat, **hari tanpa kecelakaan cedera berlabel berdasarkan
+laporan tercatat**, bulan ini per jenis). Statistik tren 12
+bulan per jenis, keparahan, departemen, akar masalah
+terbanyak, rata-rata triase→tutup, hari kerja hilang, rasio
+near-miss : insiden; tidak menilai karyawan perorangan.
+Laporan `k3` daftar + CAPA CSV/XLSX + PDF ringkasan statistik,
+permission ganda `reports.export` + `k3.view`, audit unduhan,
+tanpa nama korban/bagian tubuh/pelapor/saksi/uraian bebas.
+Test UAT-37/UAT-38 + privasi (28 test baru, `mix precommit`
+hijau, assets build hijau). Status: implementasi selesai lokal
+23 Des 2026; push/deploy + verifikasi live menyusul oleh
+parent (jangan membuat laporan insiden riil palsu sebagai uji;
+pakai near-miss berlabel uji lalu ditolak beralasan).

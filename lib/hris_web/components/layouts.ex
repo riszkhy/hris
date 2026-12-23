@@ -52,7 +52,9 @@ defmodule HrisWeb.Layouts do
      ["offboarding.view", "offboarding.manage"]},
     # Tukar Shift (Sprint 20): view atau manage.
     {"/hr/tukar-shift", "Tukar Shift", "hero-arrows-right-left",
-     ["shift_swaps.view", "shift_swaps.manage"]}
+     ["shift_swaps.view", "shift_swaps.manage"]},
+    # K3 (Sprint 21): view atau manage.
+    {"/hr/k3", "K3", "hero-shield-check", ["k3.view", "k3.manage"]}
   ]
 
   @atasan_menus [
@@ -91,6 +93,7 @@ defmodule HrisWeb.Layouts do
     onboarding_flags = onboarding_flags(user)
     offboarding_flags = offboarding_flags(user)
     shift_swap_flags = shift_swap_flags(user)
+    k3_flags = k3_flags(user)
 
     assigns =
       assigns
@@ -100,11 +103,19 @@ defmodule HrisWeb.Layouts do
       |> assign(:training_flags, training_flags)
       |> assign(
         :atasan_menus,
-        atasan_menus(flags, training_flags, onboarding_flags, offboarding_flags, shift_swap_flags)
+        atasan_menus(
+          flags,
+          training_flags,
+          onboarding_flags,
+          offboarding_flags,
+          shift_swap_flags,
+          k3_flags
+        )
       )
       |> assign(:onboarding_flags, onboarding_flags)
       |> assign(:offboarding_flags, offboarding_flags)
       |> assign(:shift_swap_flags, shift_swap_flags)
+      |> assign(:k3_flags, k3_flags)
       |> assign(:user, user)
       |> assign(
         :role_menus,
@@ -114,7 +125,8 @@ defmodule HrisWeb.Layouts do
           training_flags,
           onboarding_flags,
           offboarding_flags,
-          shift_swap_flags
+          shift_swap_flags,
+          k3_flags
         )
       )
       |> assign(:pending_count, pending_count(user))
@@ -212,7 +224,8 @@ defmodule HrisWeb.Layouts do
                 @training_flags,
                 @onboarding_flags,
                 @offboarding_flags,
-                @shift_swap_flags
+                @shift_swap_flags,
+                @k3_flags
               )
             }
             current_path={@current_path}
@@ -376,10 +389,20 @@ defmodule HrisWeb.Layouts do
   defp shift_swap_flags(nil), do: %{employee: false, atasan: false}
   defp shift_swap_flags(user), do: Hris.ShiftSwaps.menu_flags(user)
 
+  defp k3_flags(nil), do: %{employee: false, atasan: false}
+  defp k3_flags(user), do: Hris.Safety.menu_flags(user)
+
   # Appraisal Bawahan (Sprint 15) hanya tampil bila punya bawahan
   # langsung atau menjadi penilai peserta siklus berjalan.
   # Pelatihan Bawahan (Sprint 16) hanya bila punya bawahan aktif.
-  defp atasan_menus(flags, training_flags, onboarding_flags, offboarding_flags, shift_swap_flags) do
+  defp atasan_menus(
+         flags,
+         training_flags,
+         onboarding_flags,
+         offboarding_flags,
+         shift_swap_flags,
+         k3_flags
+       ) do
     menus = @atasan_menus
 
     menus =
@@ -417,8 +440,16 @@ defmodule HrisWeb.Layouts do
 
     # Tukar Shift Bawahan (Sprint 20) hanya bila punya bawahan
     # langsung aktif.
-    if shift_swap_flags.atasan do
-      menus ++ [{"/atasan/tukar-shift", "Tukar Shift Bawahan", "hero-arrows-right-left"}]
+    menus =
+      if shift_swap_flags.atasan do
+        menus ++ [{"/atasan/tukar-shift", "Tukar Shift Bawahan", "hero-arrows-right-left"}]
+      else
+        menus
+      end
+
+    # K3 Departemen (Sprint 21) hanya bila punya bawahan langsung.
+    if k3_flags.atasan do
+      menus ++ [{"/atasan/k3", "K3 Departemen Saya", "hero-shield-check"}]
     else
       menus
     end
@@ -429,7 +460,8 @@ defmodule HrisWeb.Layouts do
          training_flags,
          onboarding_flags,
          offboarding_flags,
-         shift_swap_flags
+         shift_swap_flags,
+         k3_flags
        ) do
     # Navigasi bawah HP tetap 6 menu FR-08; Lembur Saya + Dokumen
     # Saya (Sprint 13) hanya sidebar desktop, pola yang sama.
@@ -443,6 +475,8 @@ defmodule HrisWeb.Layouts do
     # berjalan miliknya dikabari/tugas ditunjuk; bawah HP tetap 6.
     # Tukar Shift (Sprint 20): akun terhubung karyawan; sidebar
     # desktop + baris menu mobile, navigasi bawah HP tetap 6.
+    # Lapor K3 (Sprint 21): pemegang k3.report; sidebar desktop +
+    # baris menu mobile, navigasi bawah HP tetap 6 menu.
     Enum.map(@employee_menus, fn {path, label, icon} -> {path, label <> " Saya", icon} end) ++
       [
         {"/lembur-saya", "Lembur Saya", "hero-bolt"},
@@ -471,6 +505,10 @@ defmodule HrisWeb.Layouts do
       ) ++
       if(shift_swap_flags.employee,
         do: [{"/tukar-shift", "Tukar Shift", "hero-arrows-right-left"}],
+        else: []
+      ) ++
+      if(k3_flags.employee,
+        do: [{"/lapor-k3", "Lapor K3", "hero-shield-check"}],
         else: []
       )
   end
@@ -504,7 +542,8 @@ defmodule HrisWeb.Layouts do
          _training_flags,
          _onboarding_flags,
          _offboarding_flags,
-         _shift_swap_flags
+         _shift_swap_flags,
+         _k3_flags
        ),
        do: []
 
@@ -514,7 +553,8 @@ defmodule HrisWeb.Layouts do
          training_flags,
          onboarding_flags,
          offboarding_flags,
-         shift_swap_flags
+         shift_swap_flags,
+         k3_flags
        ) do
     menus = visible_module_menus(user)
 
@@ -527,7 +567,8 @@ defmodule HrisWeb.Layouts do
               training_flags,
               onboarding_flags,
               offboarding_flags,
-              shift_swap_flags
+              shift_swap_flags,
+              k3_flags
             ),
         else: menus
 
@@ -563,6 +604,13 @@ defmodule HrisWeb.Layouts do
     menus =
       if shift_swap_flags.employee do
         menus ++ [{"/tukar-shift", "Tukar Shift", "hero-arrows-right-left"}]
+      else
+        menus
+      end
+
+    menus =
+      if k3_flags.employee do
+        menus ++ [{"/lapor-k3", "Lapor K3", "hero-shield-check"}]
       else
         menus
       end

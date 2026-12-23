@@ -77,7 +77,7 @@ defmodule Hris.OnboardingTest do
 
   describe "permission baru (Sprint 17)" do
     test "33 permission, HR + System Admin bawaan dapat onboarding.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 38
+      assert length(Authorization.permission_keys()) == 41
 
       for permission <- ["onboarding.view", "onboarding.manage"] do
         assert permission in Authorization.permission_keys()
@@ -154,8 +154,8 @@ defmodule Hris.OnboardingTest do
       assert "onboarding.view" in perms.("system_admin")
       assert "onboarding.manage" in perms.("system_admin")
       assert perms.("lihat_saja_onboarding") == ["attendance.view"]
-      assert perms.("atasan") == []
-      assert perms.("karyawan") == []
+      assert perms.("atasan") == ["k3.report"]
+      assert perms.("karyawan") == ["k3.report"]
       assert Repo.get(Employees.Employee, employee.id)
       assert [%Notification{category: "pelatihan"}] = notifications_for(admin.id)
       assert Repo.aggregate(EmployeeOnboarding, :count) == 0

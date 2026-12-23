@@ -8,7 +8,7 @@ defmodule Hris.SettingTest do
 
   defp admin, do: user_with_role_fixture("system_admin")
 
-  test "seed bawaan idempoten: HR semua izin modul, atasan/karyawan kosong" do
+  test "seed bawaan idempoten: HR semua izin modul, atasan/karyawan hanya k3.report" do
     Roles.seed_builtin!()
     Roles.seed_builtin!()
 
@@ -17,8 +17,14 @@ defmodule Hris.SettingTest do
     assert Enum.sort(Enum.map(hr.permissions, & &1.permission)) ==
              Enum.sort(Authorization.permission_keys())
 
-    assert Roles.get_role_by_slug!("atasan").permissions == []
-    assert Roles.get_role_by_slug!("karyawan").permissions == []
+    assert Enum.map(Roles.get_role_by_slug!("atasan").permissions, & &1.permission) == [
+             "k3.report"
+           ]
+
+    assert Enum.map(Roles.get_role_by_slug!("karyawan").permissions, & &1.permission) == [
+             "k3.report"
+           ]
+
     assert length(Roles.list_roles()) >= 4
   end
 

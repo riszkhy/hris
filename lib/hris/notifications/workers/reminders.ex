@@ -42,6 +42,10 @@ defmodule Hris.Notifications.Workers.Reminders do
     melewati batas 12 jam sebelum shift, `disetujui` lewat
     tanggal menjadi `selesai`, pengingat H-1 ke kedua pihak
     (kategori `tukar_shift`, email tanpa alasan).
+  - K3 (FR-19 Sprint 21): triase lewat 1x24 jam, investigasi
+    lewat tenggat, CAPA H-3/H-1/lewat, lapor eksternal
+    perlu_belum menua >3 hari (kategori `k3`, isi netral tanpa
+    korban/pelapor).
   - Email `tertunda_prasyarat` umur < 7 hari dijadwalkan ulang
     bila mailer kini terkonfigurasi.
   - Retensi tanggal 1: notifikasi sudah dibaca > 12 bulan dihapus;
@@ -119,6 +123,7 @@ defmodule Hris.Notifications.Workers.Reminders do
       "offboarding_overdue_summary" =>
         today |> Hris.Offboarding.send_overdue_summary() |> stringify_counts(),
       "shift_swaps" => today |> Hris.ShiftSwaps.run_daily(now) |> stringify_counts(),
+      "k3" => Hris.Safety.send_reminders(today, now) |> stringify_counts(),
       "retention_deleted" => retention(today, now)
     }
 

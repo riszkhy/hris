@@ -26,6 +26,7 @@ defmodule Hris.Reports do
     Offboarding,
     Onboarding,
     Recruitment,
+    Safety,
     ShiftSwaps,
     Repo,
     Training
@@ -41,7 +42,7 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll pph21 karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding tukar_shift)
+  @report_keys ~w(absensi lembur cuti payroll pph21 karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
@@ -73,6 +74,10 @@ defmodule Hris.Reports do
     "tukar_shift" => %{
       "daftar" => "tukar_shift",
       "distribusi" => "tukar_shift_distribusi"
+    },
+    "k3" => %{
+      "daftar" => "k3",
+      "capa" => "k3_capa"
     }
   }
 
@@ -89,7 +94,8 @@ defmodule Hris.Reports do
     "pelatihan" => "Laporan Pelatihan",
     "onboarding" => "Laporan Onboarding",
     "offboarding" => "Laporan Offboarding",
-    "tukar_shift" => "Laporan Tukar Shift"
+    "tukar_shift" => "Laporan Tukar Shift",
+    "k3" => "Laporan K3"
   }
 
   @orientations %{
@@ -105,7 +111,8 @@ defmodule Hris.Reports do
     "pelatihan" => :landscape,
     "onboarding" => :landscape,
     "offboarding" => :landscape,
-    "tukar_shift" => :landscape
+    "tukar_shift" => :landscape,
+    "k3" => :landscape
   }
 
   @source_paths %{
@@ -121,7 +128,8 @@ defmodule Hris.Reports do
     "pelatihan" => "/hr/pelatihan",
     "onboarding" => "/hr/onboarding",
     "offboarding" => "/hr/offboarding",
-    "tukar_shift" => "/hr/tukar-shift"
+    "tukar_shift" => "/hr/tukar-shift",
+    "k3" => "/hr/k3"
   }
 
   def report_keys, do: @report_keys
@@ -164,6 +172,10 @@ defmodule Hris.Reports do
   # Tukar shift (Sprint 20 §12): reports.export DAN
   # shift_swaps.view; tanpa alasan tukar/penolakan/pembatalan.
   def permissions_for("tukar_shift"), do: ["reports.export", "shift_swaps.view"]
+
+  # K3 (Sprint 21 §11): reports.export DAN k3.view; tanpa nama
+  # korban/bagian tubuh/pelapor/saksi/uraian bebas.
+  def permissions_for("k3"), do: ["reports.export", "k3.view"]
   def permissions_for(report), do: [permission_for(report)]
 
   @doc """
@@ -284,6 +296,16 @@ defmodule Hris.Reports do
     {:ok, Enum.filter(datasets, &(&1.key == "tukar_shift_distribusi"))}
   end
 
+  # PDF K3 hanya ringkasan statistik; daftar + CAPA CSV/XLSX
+  # (Sprint 21 §11).
+  defp select_datasets("k3", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key == "k3_statistik"))}
+  end
+
+  defp select_datasets("k3", "xlsx", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key in ["k3", "k3_capa", "k3_statistik"]))}
+  end
+
   # PDF PPh 21 hanya rekap per masa ringkas; berkas siap converter
   # BPMP/BPA1/BP21 + rekap tahunan hanya CSV/XLSX (Sprint 19 §7).
   defp select_datasets("pph21", "pdf", _dataset_param, datasets) do
@@ -360,6 +382,7 @@ defmodule Hris.Reports do
   defp build_datasets("onboarding", params), do: build_onboarding(params)
   defp build_datasets("offboarding", params), do: build_offboarding(params)
   defp build_datasets("tukar_shift", params), do: build_tukar_shift(params)
+  defp build_datasets("k3", params), do: build_k3(params)
 
   defp build_absensi(params) do
     today = Attendance.jakarta_today()
@@ -2224,6 +2247,176 @@ defmodule Hris.Reports do
     end)
     |> Enum.map(fn {{department, status}, group} -> [department, status, length(group)] end)
     |> Enum.sort()
+  end
+
+  # Laporan K3 (Sprint 21 §11): daftar ringkas + CAPA + ringkasan
+  # statistik (PDF). Permission reports.export + k3.view, audit
+  # unduhan sebelum berkas dikirim. TANPA nama korban, bagian
+  # tubuh, nama pelapor, nama saksi, uraian bebas laporan/
+  # investigasi. Akar masalah kategori boleh.
+  defp build_k3(params) do
+    today = Attendance.jakarta_today()
+
+    with {:ok, date_from} <-
+           parse_date(params["date_from"], Date.add(today, -365), "Tanggal mulai"),
+         {:ok, date_to} <- parse_date(params["date_to"], today, "Tanggal selesai"),
+         :ok <- check_range(date_from, date_to),
+         {:ok, status} <-
+           parse_choice(params["status"], Safety.Report.statuses(), "Status K3"),
+         {:ok, kind} <- parse_choice(params["kind"], Safety.Report.kinds(), "Jenis K3"),
+         {:ok, severity} <-
+           parse_choice(params["severity"], Safety.Report.severities(), "Keparahan K3"),
+         {:ok, department_id} <- parse_department(params["department_id"]) do
+      entries =
+        Safety.report_entries(%{
+          status: status,
+          kind: kind,
+          severity: severity,
+          department_id: department_id,
+          date_from: date_from,
+          date_to: date_to
+        })
+
+      daftar = %Dataset{
+        key: "k3",
+        sheet_name: "Laporan K3",
+        columns:
+          Dataset.columns([
+            {"ID", :integer, 8},
+            {"Jenis", :text, 24},
+            {"Status", :text, 24},
+            {"Keparahan", :text, 18},
+            {"Departemen", :text, 20},
+            {"Area", :text, 28},
+            {"Waktu Kejadian", :datetime, 17},
+            {"Dilaporkan Pada", :datetime, 17},
+            {"Ada Korban", :text, 12},
+            {"Akar Masalah", :text, 36},
+            {"Akar Masalah Utama", :text, 24},
+            {"Pelaporan Eksternal", :text, 28},
+            {"Ditutup Pada", :datetime, 17}
+          ]),
+        rows: Enum.map(entries.reports, &k3_row(&1, entries.root_causes))
+      }
+
+      capa = %Dataset{
+        key: "k3_capa",
+        sheet_name: "CAPA",
+        columns:
+          Dataset.columns([
+            {"ID Laporan", :integer, 12},
+            {"Jenis Laporan", :text, 24},
+            {"Departemen", :text, 20},
+            {"Tindakan", :text, 44},
+            {"Jenis Tindakan", :text, 16},
+            {"Penanggung Jawab", :text, 24},
+            {"Tenggat", :date, 14},
+            {"Status", :text, 28},
+            {"Lewat Tenggat", :text, 14}
+          ]),
+        rows: Enum.map(entries.capas, &k3_capa_row(&1, today))
+      }
+
+      statistik = %Dataset{
+        key: "k3_statistik",
+        sheet_name: "Statistik",
+        columns:
+          Dataset.columns([
+            {"Indikator", :text, 52},
+            {"Nilai", :text, 28}
+          ]),
+        rows: k3_statistik_rows(today)
+      }
+
+      {:ok,
+       %{
+         datasets: [daftar, capa, statistik],
+         filters:
+           compact_filters(%{
+             "date_from" => Date.to_iso8601(date_from),
+             "date_to" => Date.to_iso8601(date_to),
+             "status" => status,
+             "kind" => kind,
+             "severity" => severity,
+             "department_id" => department_id
+           }),
+         file_filter: nil,
+         filter_summary: "Kejadian #{format_date_id(date_from)} s.d. #{format_date_id(date_to)}",
+         note:
+           "PDF hanya ringkasan statistik; daftar + CAPA hanya CSV/XLSX. " <>
+             "Tanpa nama korban, bagian tubuh, nama pelapor, nama saksi, dan uraian bebas. " <>
+             "Hari tanpa kecelakaan berdasarkan laporan tercatat."
+       }}
+    end
+  end
+
+  defp k3_row(report, root_causes) do
+    causes = Map.get(root_causes, report.id, %{causes: [], primary: nil})
+
+    [
+      report.id,
+      Safety.Report.kind_label(report.kind),
+      Safety.Report.status_label(report.status),
+      Safety.Report.severity_label(report.severity),
+      report.department && report.department.name,
+      report.area,
+      jakarta(report.occurred_at),
+      jakarta(report.inserted_at),
+      yes_no(report.has_victim),
+      causes.causes
+      |> Enum.map(&Safety.Investigation.root_cause_label/1)
+      |> Enum.join("; "),
+      causes.primary && Safety.Investigation.root_cause_label(causes.primary),
+      Safety.Report.external_label(report.external_report_status),
+      jakarta(report.closed_at)
+    ]
+  end
+
+  defp k3_capa_row(capa, today) do
+    [
+      capa.report_id,
+      capa.report && Safety.Report.kind_label(capa.report.kind),
+      capa.report && capa.report.department && capa.report.department.name,
+      capa.description,
+      Safety.CorrectiveAction.kind_label(capa.kind),
+      Safety.CorrectiveAction.assignee_name(capa),
+      capa.due_on,
+      Safety.CorrectiveAction.status_label(capa.status),
+      yes_no(Safety.CorrectiveAction.overdue?(capa, today))
+    ]
+  end
+
+  defp k3_statistik_rows(today) do
+    stats = Safety.statistics(today)
+    days = stats.days_without_injury
+
+    [
+      [
+        "Hari tanpa kecelakaan cedera (berdasarkan laporan tercatat)",
+        if(days.days, do: "#{days.days} hari", else: "Belum ada insiden cedera tercatat")
+      ],
+      ["Belum ditriase", stats.untriaged],
+      ["CAPA lewat tenggat", stats.overdue_capa],
+      ["Total hari kerja hilang (manual HR)", stats.total_lost_workdays],
+      [
+        "Rasio near-miss : insiden",
+        "#{stats.near_miss_ratio.near_miss} : #{stats.near_miss_ratio.incidents}" <>
+          if(stats.near_miss_ratio.ratio, do: " (#{stats.near_miss_ratio.ratio})", else: "")
+      ],
+      [
+        "Rata-rata hari triase ke tutup",
+        if(stats.avg_triage_to_close_days, do: stats.avg_triage_to_close_days, else: "-")
+      ]
+    ] ++
+      Enum.map(Safety.Report.kinds(), fn kind ->
+        ["Jumlah #{Safety.Report.kind_label(kind)}", Map.get(stats.by_kind, kind, 0)]
+      end) ++
+      Enum.map(stats.root_causes, fn row ->
+        [
+          "Akar masalah #{Safety.Investigation.root_cause_label(row.root_cause)}",
+          row.count
+        ]
+      end)
   end
 
   defp parse_catalog(nil), do: {:ok, nil}

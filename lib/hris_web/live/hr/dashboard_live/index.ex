@@ -71,6 +71,14 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         Hris.ShiftSwaps.dashboard_panel(summary.today)
       end
 
+    # Panel K3 (Sprint 21) hanya pemegang k3.view/manage: belum
+    # ditriase, keparahan berat terbuka, CAPA lewat tenggat, hari
+    # tanpa kecelakaan berdasarkan laporan tercatat.
+    k3_panel =
+      if Hris.Safety.can_view?(user) do
+        Hris.Safety.dashboard_panel(summary.today)
+      end
+
     {:ok,
      socket
      |> assign(:summary, summary)
@@ -80,7 +88,8 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
      |> assign(:training_panel, training_panel)
      |> assign(:onboarding_panel, onboarding_panel)
      |> assign(:offboarding_panel, offboarding_panel)
-     |> assign(:shift_swap_panel, shift_swap_panel)}
+     |> assign(:shift_swap_panel, shift_swap_panel)
+     |> assign(:k3_panel, k3_panel)}
   end
 
   @impl true
@@ -612,8 +621,57 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
           </li>
         </ul>
       </section>
+
+      <section :if={@k3_panel} id="dashboard-k3" class="rounded-box bg-base-200/60 p-4">
+        <h2 class="flex flex-wrap items-center gap-2 pb-2 font-semibold">
+          <.link navigate={~p"/hr/k3"} class="hover:underline">K3</.link>
+          <span class="badge badge-warning badge-sm whitespace-nowrap">
+            {@k3_panel.untriaged} belum ditriase
+          </span>
+          <span
+            :if={@k3_panel.severe_open > 0}
+            class="badge badge-error badge-sm whitespace-nowrap"
+          >
+            {@k3_panel.severe_open} keparahan berat terbuka
+          </span>
+          <span
+            :if={@k3_panel.overdue_capa > 0}
+            class="badge badge-error badge-sm whitespace-nowrap"
+          >
+            {@k3_panel.overdue_capa} CAPA lewat tenggat
+          </span>
+          <span
+            :if={@k3_panel.external_aging > 0}
+            class="badge badge-warning badge-sm whitespace-nowrap"
+          >
+            {@k3_panel.external_aging} lapor eksternal menua
+          </span>
+        </h2>
+        <p class="mt-1 text-sm">
+          Hari tanpa kecelakaan cedera:
+          <strong :if={@k3_panel.days_without_injury.days}>
+            {@k3_panel.days_without_injury.days} hari
+          </strong>
+          <span :if={is_nil(@k3_panel.days_without_injury.days)}>
+            belum ada insiden cedera tercatat
+          </span>
+          (berdasarkan laporan tercatat) · bulan ini: {k3_this_month_text(
+            @k3_panel.this_month_by_kind
+          )}
+        </p>
+      </section>
     </Layouts.app>
     """
+  end
+
+  defp k3_this_month_text(by_kind) do
+    parts =
+      for kind <- Hris.Safety.Report.kinds(),
+          count = Map.get(by_kind, kind, 0),
+          count > 0,
+          do: "#{Hris.Safety.Report.kind_label(kind)} #{count}"
+
+    if parts == [], do: "belum ada laporan", else: Enum.join(parts, ", ")
   end
 
   attr :id, :string, required: true

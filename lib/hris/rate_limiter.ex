@@ -23,6 +23,8 @@ defmodule Hris.RateLimiter do
     * Lamaran publik (Sprint 14): per IP 5 submit/jam, per email
       3 submit/hari, per IP+lowongan 3 submit/jam, atomik. Submit
       gagal validasi dan honeypot tetap dihitung pemanggil.
+    * Laporan K3 (Sprint 21 FR-19): per akun 10 laporan/jam,
+      atomik; pesan jelas bila kena batas, tidak diblokir diam-diam.
 
   Percobaan yang sudah terblokir tidak dicatat, jadi blokir tidak
   bisa diperpanjang tanpa henti oleh penyerang. Login sukses
@@ -135,6 +137,18 @@ defmodule Hris.RateLimiter do
         {:application_attempt, normalize_ip(ip), normalize_email(email), job_opening_id,
          now(opts)}
       )
+    else
+      :ok
+    end
+  end
+
+  @doc """
+  Periksa sekaligus catat laporan K3 dari akun ini (Sprint 21):
+  maks 10 laporan/jam/akun, atomik. Terblokir tidak dicatat.
+  """
+  def check_and_record_k3_report(user_id, opts \\ []) do
+    if enabled?() do
+      GenServer.call(__MODULE__, {:k3_report_attempt, user_id, now(opts)})
     else
       :ok
     end
@@ -280,6 +294,19 @@ defmodule Hris.RateLimiter do
   def handle_call({:record_magic_link_failure, ip, now}, _from, state) do
     record({:magic_ip, ip}, now)
     {:reply, :ok, state}
+  end
+
+  def handle_call({:k3_report_attempt, user_id, now}, _from, state) do
+    key = {:k3_report_user, user_id}
+    entries = entries_in_window(key, 3_600, now)
+
+    if length(entries) >= 10 do
+      retry_after = List.last(entries) + 3_600 - now
+      {:reply, {:error, max(retry_after, 1)}, state}
+    else
+      record(key, now)
+      {:reply, :ok, state}
+    end
   end
 
   def handle_call(:reset_all, _from, state) do

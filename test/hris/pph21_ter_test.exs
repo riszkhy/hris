@@ -475,8 +475,8 @@ defmodule Hris.Pph21TerTest do
   end
 
   describe "permission + migrasi (§8-§9)" do
-    test "38 permission (36 + 2 tukar shift Sprint 20), payroll.tax bawaan HR + System Admin saja" do
-      assert length(Authorization.permission_keys()) == 38
+    test "41 permission (38 + 3 K3 Sprint 21), payroll.tax bawaan HR + System Admin saja" do
+      assert length(Authorization.permission_keys()) == 41
       assert "payroll.tax" in Authorization.permission_keys()
       assert Payroll.can_tax?(user_with_role_fixture("hr"))
       assert Payroll.can_tax?(user_with_role_fixture("system_admin"))
@@ -555,7 +555,7 @@ defmodule Hris.Pph21TerTest do
       assert "payroll.tax" in perms.("hr")
       assert "payroll.tax" in perms.("system_admin")
       assert perms.("lihat_saja_pajak") == ["attendance.view"]
-      assert perms.("atasan") == []
+      assert perms.("atasan") == ["k3.report"]
 
       # Slip lama ditandai manual_lama, nominal tidak dihitung ulang.
       reloaded = Repo.get!(Payslip, old_slip.id)

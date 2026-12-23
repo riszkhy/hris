@@ -50,9 +50,12 @@ defmodule Hris.Notifications.Notification do
     shift_swap_pending_approval shift_swap_approved
     shift_swap_rejected shift_swap_cancelled shift_swap_expired
     shift_swap_reminder
+    k3_report_created k3_escalation k3_report_triaged
+    k3_report_closed k3_report_rejected k3_capa_assigned
+    k3_capa_verification_rejected k3_reminder
   )
 
-  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding tukar_shift)
+  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3)
 
   schema "notifications" do
     field :event_type, :string
@@ -87,6 +90,7 @@ defmodule Hris.Notifications.Notification do
   def category_label("onboarding"), do: "Onboarding"
   def category_label("offboarding"), do: "Offboarding"
   def category_label("tukar_shift"), do: "Tukar Shift"
+  def category_label("k3"), do: "K3"
   def category_label(other), do: other
 
   def changeset(notification, attrs) do

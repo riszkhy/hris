@@ -148,6 +148,11 @@ defmodule HrisWeb.Router do
       # antrean penilaiannya, ditegakkan konteks ShiftSwaps.
       live "/tukar-shift", TukarShiftLive, :index
       live "/atasan/tukar-shift", Atasan.ShiftSwapLive.Index, :index
+      # K3 (FR-19 Sprint 21): login wajib; melapor butuh k3.report
+      # (diperiksa konteks), Laporan Saya + CAPA tugas sendiri,
+      # atasan ringkasan departemen tanpa pelapor/korban.
+      live "/lapor-k3", LaporK3Live, :index
+      live "/atasan/k3", Atasan.K3Live.Index, :index
       # Appraisal Bawahan (FR-13 Sprint 15): login wajib; hanya
       # peserta yang dinilai user login + hasil terbit bawahan
       # langsung, ditegakkan access/2 konteks.
@@ -168,6 +173,9 @@ defmodule HrisWeb.Router do
     # Dokumen karyawan (FR-11 Sprint 13): controller terautentikasi,
     # otorisasi per dokumen can_view?/2 (OI-19) + audit sebelum kirim.
     get "/dokumen/:id", DocumentController, :show
+    # Lampiran K3 (FR-19 Sprint 21): controller terautentikasi,
+    # foto hanya k3.manage + investigator + audit sebelum kirim.
+    get "/k3/lampiran/:id", K3AttachmentController, :show
     # CV pelamar (FR-12 Sprint 14): controller terautentikasi,
     # recruitment.view/manage atau interviewer ditugaskan; audit
     # sebelum kirim. Di scope login (bukan izin HR) agar interviewer
@@ -430,6 +438,20 @@ defmodule HrisWeb.Router do
         {HrisWeb.NotificationHooks, :default}
       ] do
       live "/tukar-shift", ShiftSwapLive.Index, :index
+    end
+
+    # K3 HR (FR-19 Sprint 21): k3.view atau k3.manage (manage
+    # mengimplikasikan baca + rincian); statistik sebelum :id agar
+    # "statistik" tidak tertangkap sebagai id; mutasi di context.
+    live_session :require_k3_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, ["k3.view", "k3.manage"]}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/k3", K3Live.Index, :index
+      live "/k3/statistik", K3Live.Statistics, :index
+      live "/k3/:id", K3Live.Show, :show
     end
 
     live_session :require_employees_import,

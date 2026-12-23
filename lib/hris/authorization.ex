@@ -59,7 +59,11 @@ defmodule Hris.Authorization do
      "Offboarding"},
     {"shift_swaps.view", "Lihat semua pengajuan tukar shift + panel + laporan", "Tukar Shift"},
     {"shift_swaps.manage", "Batalkan/tolak tukar shift atas nama HR, nilai jalur tanpa atasan",
-     "Tukar Shift"}
+     "Tukar Shift"},
+    {"k3.report", "Laporkan insiden/near-miss/kondisi tidak aman K3 + Laporan Saya", "K3"},
+    {"k3.view", "Lihat statistik & daftar ringkas K3 + panel (tanpa rincian korban)", "K3"},
+    {"k3.manage", "Triase/investigasi/CAPA/tutup laporan K3, lihat rincian korban/foto/pelapor",
+     "K3"}
   ]
 
   @permission_keys Enum.map(@permissions, &elem(&1, 0))
@@ -88,6 +92,8 @@ defmodule Hris.Authorization do
   @doc "Izin bawaan per slug role bawaan (HR setara akses HR sebelum Sprint 10)."
   def default_permissions("system_admin"), do: @permission_keys
   def default_permissions("hr"), do: @permission_keys
+  # K3 (FR-19 Sprint 21): semua karyawan/atasan boleh melapor.
+  def default_permissions(slug) when slug in ["atasan", "karyawan"], do: ["k3.report"]
   def default_permissions(_slug), do: []
 
   @doc "Slug role user (nil bila role belum ter-load dan tidak ada di DB)."

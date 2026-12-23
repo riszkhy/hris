@@ -87,8 +87,8 @@ defmodule Hris.OffboardingTest do
   end
 
   describe "permission baru (Sprint 18)" do
-    test "38 permission (36 + 2 tukar shift Sprint 20), HR + System Admin bawaan dapat offboarding.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 38
+    test "41 permission (38 + 3 K3 Sprint 21), HR + System Admin bawaan dapat offboarding.view/manage, lain tidak" do
+      assert length(Authorization.permission_keys()) == 41
 
       for permission <- ["offboarding.view", "offboarding.manage"] do
         assert permission in Authorization.permission_keys()
@@ -185,8 +185,8 @@ defmodule Hris.OffboardingTest do
       assert "offboarding.view" in perms.("system_admin")
       assert "offboarding.manage" in perms.("system_admin")
       assert perms.("lihat_saja_offboarding") == ["attendance.view"]
-      assert perms.("atasan") == []
-      assert perms.("karyawan") == []
+      assert perms.("atasan") == ["k3.report"]
+      assert perms.("karyawan") == ["k3.report"]
       assert Repo.get(Employees.Employee, employee.id)
       assert [%Notification{category: "onboarding"}] = notifications_for(admin.id)
       assert Repo.aggregate(EmployeeOffboarding, :count) == 0

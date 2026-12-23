@@ -113,7 +113,7 @@ defmodule Hris.TrainingTest do
 
   describe "permission baru (Sprint 16)" do
     test "31 permission, HR + System Admin bawaan dapat training.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 38
+      assert length(Authorization.permission_keys()) == 41
 
       for permission <- ["training.view", "training.manage"] do
         assert permission in Authorization.permission_keys()
@@ -174,8 +174,8 @@ defmodule Hris.TrainingTest do
       assert "training.view" in perms.("system_admin")
       assert "training.manage" in perms.("system_admin")
       assert perms.("lihat_saja_training") == ["attendance.view"]
-      assert perms.("atasan") == []
-      assert perms.("karyawan") == []
+      assert perms.("atasan") == ["k3.report"]
+      assert perms.("karyawan") == ["k3.report"]
 
       # Up kedua kali idempoten untuk sisipan permission.
       run_migration.(:down)

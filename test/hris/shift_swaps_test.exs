@@ -54,8 +54,8 @@ defmodule Hris.ShiftSwapsTest do
   end
 
   describe "permission baru (Sprint 20)" do
-    test "38 permission, HR + System Admin bawaan dapat shift_swaps.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 38
+    test "41 permission, HR + System Admin bawaan dapat shift_swaps.view/manage, lain tidak" do
+      assert length(Authorization.permission_keys()) == 41
       assert "shift_swaps.view" in Authorization.permission_keys()
       assert "shift_swaps.manage" in Authorization.permission_keys()
 
@@ -143,8 +143,8 @@ defmodule Hris.ShiftSwapsTest do
       assert "shift_swaps.view" in perms.("system_admin")
       assert "shift_swaps.manage" in perms.("system_admin")
       assert perms.("lihat_saja_tukar") == ["attendance.view"]
-      assert perms.("atasan") == []
-      assert perms.("karyawan") == []
+      assert perms.("atasan") == ["k3.report"]
+      assert perms.("karyawan") == ["k3.report"]
       assert assignment_on(ctx.a.employee.id, ctx.date)
       assert Repo.aggregate(Request, :count) == 0
 
