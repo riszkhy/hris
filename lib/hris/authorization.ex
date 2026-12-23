@@ -51,7 +51,10 @@ defmodule Hris.Authorization do
     {"training.manage", "Kelola katalog/sesi/peserta/kehadiran/penyelesaian/sertifikat pelatihan",
      "Pelatihan"},
     {"onboarding.view", "Lihat onboarding karyawan", "Onboarding"},
-    {"onboarding.manage", "Kelola template & onboarding karyawan", "Onboarding"}
+    {"onboarding.manage", "Kelola template & onboarding karyawan", "Onboarding"},
+    {"offboarding.view", "Lihat offboarding karyawan", "Offboarding"},
+    {"offboarding.manage", "Kelola template & offboarding karyawan, lihat rincian alasan keluar",
+     "Offboarding"}
   ]
 
   @permission_keys Enum.map(@permissions, &elem(&1, 0))

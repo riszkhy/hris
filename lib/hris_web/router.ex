@@ -135,6 +135,14 @@ defmodule HrisWeb.Router do
       # Onboarding Bawahan (FR-15 Sprint 17): login wajib; hanya
       # bawahan snapshot yang onboardingnya berjalan.
       live "/atasan/onboarding", Atasan.OnboardingLive.Index, :index
+      # Offboarding Saya (FR-16 Sprint 18): login wajib, hanya
+      # offboarding berjalan diri sendiri yang dikabari (bukan
+      # meninggal) + tugas non-sensitif yang ditunjuk.
+      live "/offboarding-saya", OffboardingSayaLive, :index
+      # Offboarding Bawahan (FR-16 Sprint 18): login wajib; hanya
+      # bawahan snapshot yang offboardingnya berjalan, tanpa
+      # jenis/rincian alasan/tugas sensitif.
+      live "/atasan/offboarding", Atasan.OffboardingLive.Index, :index
       # Appraisal Bawahan (FR-13 Sprint 15): login wajib; hanya
       # peserta yang dinilai user login + hasil terbit bawahan
       # langsung, ditegakkan access/2 konteks.
@@ -377,6 +385,34 @@ defmodule HrisWeb.Router do
         {HrisWeb.NotificationHooks, :default}
       ] do
       live "/onboarding/:id", OnboardingLive.Show, :show
+    end
+
+    # Offboarding HR (FR-16 Sprint 18): offboarding.view atau
+    # offboarding.manage (manage mengimplikasikan baca + rincian
+    # alasan); template khusus manage diperiksa di mount, mutasi
+    # di context.
+    live_session :require_offboarding_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, ["offboarding.view", "offboarding.manage"]}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/offboarding", OffboardingLive.Index, :index
+      live "/offboarding/template", OffboardingLive.Templates, :index
+    end
+
+    # Detail offboarding: otorisasi matriks §10.3 di mount
+    # (view/manage, diri sendiri yang dikabari, atasan snapshot,
+    # penunjuk akun) supaya atasan/penunjuk tanpa permission
+    # modul tetap bisa membuka tugasnya; tanpa hak ditolak
+    # server-side. Sesudah /offboarding/template agar "template"
+    # tidak tertangkap sebagai :id.
+    live_session :offboarding_detail,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/offboarding/:id", OffboardingLive.Show, :show
     end
 
     live_session :require_employees_import,

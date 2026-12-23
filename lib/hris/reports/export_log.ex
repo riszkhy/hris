@@ -12,7 +12,7 @@ defmodule Hris.Reports.ExportLog do
               payroll_belum_ada_slip karyawan harian21 rekrutmen appraisal
               appraisal_distribusi appraisal_ringkasan pelatihan_sesi
               pelatihan_peserta pelatihan_kepatuhan pelatihan_kepatuhan_ringkasan
-              onboarding onboarding_tugas)
+              onboarding onboarding_tugas offboarding offboarding_tugas)
   @formats ~w(csv xlsx pdf)
 
   schema "report_export_logs" do

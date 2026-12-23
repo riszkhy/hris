@@ -5,7 +5,8 @@ defmodule Hris.Documents do
   Keputusan yang mengikat (spesifikasi Sprint 13):
 
   - Jenis tetap di kode: KTP, KK, ijazah, kontrak, sertifikat,
-    lainnya. Wajib per status: KTP+KK semua status, ijazah
+    paklaring (Sprint 18 OI-45, tidak terlihat atasan, tidak
+    wajib), lainnya. Wajib per status: KTP+KK semua status, ijazah
     Tetap+Kontrak, kontrak wajib Kontrak (OI-18 default disetujui).
   - Upload/ganti/hapus hanya pemegang `documents.manage` (HR saja);
     karyawan melihat dokumennya sendiri tanpa upload mandiri.
@@ -47,6 +48,7 @@ defmodule Hris.Documents do
     "ijazah" => "Ijazah",
     "kontrak" => "Kontrak kerja",
     "sertifikat" => "Sertifikat",
+    "paklaring" => "Paklaring / surat keterangan kerja",
     "lainnya" => "Lainnya"
   }
 

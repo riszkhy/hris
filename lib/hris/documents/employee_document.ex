@@ -12,7 +12,9 @@ defmodule Hris.Documents.EmployeeDocument do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @kinds ~w(ktp kk ijazah kontrak sertifikat lainnya)
+  # paklaring (Sprint 18 OI-45): surat keterangan kerja, upload HR
+  # saja, tidak terlihat atasan, tidak wajib karyawan aktif.
+  @kinds ~w(ktp kk ijazah kontrak sertifikat paklaring lainnya)
 
   schema "employee_documents" do
     field :series_id, :integer

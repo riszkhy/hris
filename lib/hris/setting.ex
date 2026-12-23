@@ -158,17 +158,41 @@ defmodule Hris.Setting do
 
   def set_user_status(actor, %User{} = user, status)
       when status in ["aktif", "nonaktif"] do
-    with :ok <- ensure_admin(actor),
-         :ok <- ensure_not_self(actor, user, :cannot_change_own_status),
+    with :ok <- ensure_admin(actor) do
+      do_set_user_status(actor, user, status, %{})
+    end
+  end
+
+  @doc """
+  Nonaktifkan akun dari offboarding (FR-16 Sprint 18 §5.3): jalur
+  Setting yang sama (status `nonaktif`, token sesi terhapus,
+  guard akun sendiri + System Admin aktif terakhir, audit
+  `user.status`), tetapi otorisasinya pemegang
+  `offboarding.manage` (HR) atau System Admin — bukan hanya
+  System Admin seperti layar Setting. Pengaktifan kembali tetap
+  hanya lewat Setting.
+  """
+  def deactivate_user_for_offboarding(actor, %User{} = user) do
+    if Authorization.can?(actor, "offboarding.manage") do
+      do_set_user_status(actor, user, "nonaktif", %{"via" => "offboarding"})
+    else
+      {:error, :unauthorized}
+    end
+  end
+
+  defp do_set_user_status(actor, %User{} = user, status, audit_extra) do
+    with :ok <- ensure_not_self(actor, user, :cannot_change_own_status),
          :ok <- ensure_not_last_admin(user, status: status) do
       case user |> User.status_changeset(%{status: status}) |> Repo.update() do
         {:ok, updated} ->
           tokens = if status == "nonaktif", do: delete_tokens(updated), else: []
 
-          audit!(actor, "user.status", updated.email, %{
-            "from" => user.status,
-            "to" => status
-          })
+          audit!(
+            actor,
+            "user.status",
+            updated.email,
+            Map.merge(%{"from" => user.status, "to" => status}, audit_extra)
+          )
 
           {:ok, Repo.preload(updated, :role), tokens}
 

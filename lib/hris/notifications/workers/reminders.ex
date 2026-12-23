@@ -28,6 +28,12 @@ defmodule Hris.Notifications.Workers.Reminders do
     nyata (catat terpenuhi/selesai/buka kembali), pengingat tenggat
     H-1/hari-H/lewat bucket ke penanggung jawab, ringkasan mingguan
     lewat tenggat ke onboarding.manage tanpa nama di email.
+  - Offboarding (FR-16 Sprint 18): sinkron tugas otomatis dari
+    data nyata, pengingat tenggat H-1/hari-H/lewat bucket ke
+    penanggung jawab (karyawan meninggal/tidak dikabari tidak
+    menerima apa pun), ringkasan mingguan lewat tenggat ke
+    offboarding.manage tanpa nama/jenis di email, akun belum
+    dinonaktifkan ditandai.
   - Pelatihan (FR-14 Sprint 16): pengingat sesi H-3/H-1 ke peserta
     terdaftar (bukan daftar tunggu/batal) + ringkasan kepatuhan
     pelatihan wajib maks 1x/minggu/katalog ke training.view dan
@@ -103,6 +109,11 @@ defmodule Hris.Notifications.Workers.Reminders do
         today |> Hris.Onboarding.send_task_reminders() |> stringify_counts(),
       "onboarding_overdue_summary" =>
         today |> Hris.Onboarding.send_overdue_summary() |> stringify_counts(),
+      "offboarding_sync" => today |> Hris.Offboarding.sync_auto_tasks() |> stringify_counts(),
+      "offboarding_reminders" =>
+        today |> Hris.Offboarding.send_task_reminders() |> stringify_counts(),
+      "offboarding_overdue_summary" =>
+        today |> Hris.Offboarding.send_overdue_summary() |> stringify_counts(),
       "retention_deleted" => retention(today, now)
     }
 

@@ -1,10 +1,12 @@
 defmodule HrisWeb.Hr.EmployeeLive.Show do
   use HrisWeb, :live_view
 
+  import HrisWeb.OffboardingComponents, only: [offboarding_status_badge: 1]
   import HrisWeb.OnboardingComponents
 
   alias Hris.Employees
   alias Hris.Employees.Employee
+  alias Hris.Offboarding
   alias Hris.Onboarding
 
   @impl true
@@ -24,6 +26,11 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
     # Panel onboarding (Sprint 17) gate onboarding.view/manage.
     can_onboarding = Onboarding.can_view?(user)
     onboarding = if can_onboarding, do: Onboarding.latest_for_employee(employee.id)
+
+    # Panel offboarding (Sprint 18) gate offboarding.view/manage;
+    # jenis keluar tampil di panel HR ini, rincian alasan tidak.
+    can_offboarding = Offboarding.can_view?(user)
+    offboarding = if can_offboarding, do: Offboarding.latest_for_employee(employee.id)
 
     {:ok,
      socket
@@ -46,7 +53,14 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
        :onboarding_entry,
        onboarding && Onboarding.decorate(onboarding, Hris.Attendance.jakarta_today(), user)
      )
-     |> assign(:onboarding_start_form, to_form(%{"start_on" => ""}, as: :onboarding_start))}
+     |> assign(:onboarding_start_form, to_form(%{"start_on" => ""}, as: :onboarding_start))
+     |> assign(:can_offboarding, can_offboarding)
+     |> assign(:can_offboarding_manage, Offboarding.can_manage?(user))
+     |> assign(:offboarding, offboarding)
+     |> assign(
+       :offboarding_entry,
+       offboarding && Offboarding.decorate(offboarding, Hris.Attendance.jakarta_today(), user)
+     )}
   end
 
   @impl true
@@ -184,6 +198,47 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
           />
           <button type="submit" class="btn btn-outline min-h-11">Mulai Lagi</button>
         </.form>
+      </section>
+
+      <section :if={@can_offboarding} id="employee-offboarding" class="mt-6 space-y-2">
+        <h2 class="text-lg font-semibold">Offboarding</h2>
+        <div :if={@offboarding_entry} class="space-y-2 rounded-box bg-base-200/60 p-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <.offboarding_status_badge status={@offboarding.status} />
+            <span class="text-sm break-words">
+              {Hris.Offboarding.EmployeeOffboarding.exit_type_label(@offboarding.exit_type)} · hari terakhir {Offboarding.format_date(
+                @offboarding.effective_on
+              )}
+            </span>
+            <.link
+              navigate={~p"/hr/offboarding/#{@offboarding.id}"}
+              id="employee-offboarding-link"
+              class="btn btn-primary btn-soft btn-sm min-h-11"
+            >
+              Lihat checklist
+            </.link>
+          </div>
+          <HrisWeb.OffboardingComponents.progress_bar entry={@offboarding_entry} />
+        </div>
+        <div :if={is_nil(@offboarding_entry)} class="rounded-box bg-base-200/60 p-4">
+          <p class="text-sm">Karyawan ini belum pernah offboarding.</p>
+          <.link
+            :if={@can_offboarding_manage}
+            navigate={~p"/hr/offboarding?employee_id=#{@employee.id}"}
+            id="employee-offboarding-start-link"
+            class="btn btn-primary mt-3 min-h-11"
+          >
+            Mulai Offboarding
+          </.link>
+        </div>
+        <.link
+          :if={@offboarding_entry && @offboarding.status != "berjalan" && @can_offboarding_manage}
+          navigate={~p"/hr/offboarding?employee_id=#{@employee.id}"}
+          id="employee-offboarding-restart-link"
+          class="btn btn-outline min-h-11"
+        >
+          Mulai Offboarding Lagi
+        </.link>
       </section>
 
       <section :if={@can_appraisal} id="employee-appraisal-history" class="mt-6 space-y-2">

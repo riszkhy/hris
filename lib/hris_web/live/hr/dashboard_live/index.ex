@@ -55,6 +55,14 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         Hris.Onboarding.dashboard_panel(summary.today)
       end
 
+    # Panel offboarding (Sprint 18) hanya pemegang
+    # offboarding.view/manage; tanpa jenis keluar di panel,
+    # akun belum dinonaktifkan ditandai.
+    offboarding_panel =
+      if Hris.Offboarding.can_view?(user) do
+        Hris.Offboarding.dashboard_panel(summary.today)
+      end
+
     {:ok,
      socket
      |> assign(:summary, summary)
@@ -62,7 +70,8 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
      |> assign(:recruitment_panel, recruitment_panel)
      |> assign(:appraisal_panel, appraisal_panel)
      |> assign(:training_panel, training_panel)
-     |> assign(:onboarding_panel, onboarding_panel)}
+     |> assign(:onboarding_panel, onboarding_panel)
+     |> assign(:offboarding_panel, offboarding_panel)}
   end
 
   @impl true
@@ -439,6 +448,115 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
                   <span class="font-medium">{employee.name}</span>
                   <span>
                     mulai {Calendar.strftime(employee.hire_date, "%d/%m/%Y")}
+                    <span :if={employee.department}>· {employee.department.name}</span>
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section
+        :if={@offboarding_panel}
+        id="dashboard-offboarding"
+        class="rounded-box bg-base-200/60 p-4"
+      >
+        <h2 class="flex flex-wrap items-center gap-2 pb-2 font-semibold">
+          <.link navigate={~p"/hr/offboarding"} class="hover:underline">Offboarding</.link>
+          <span class="badge badge-primary badge-sm whitespace-nowrap">
+            {@offboarding_panel.running_count} berjalan
+          </span>
+          <span
+            :if={@offboarding_panel.overdue_count > 0}
+            class="badge badge-error badge-sm whitespace-nowrap"
+          >
+            {@offboarding_panel.overdue_count} tugas lewat tenggat
+          </span>
+          <span
+            :if={@offboarding_panel.account_overdue_count > 0}
+            class="badge badge-error badge-sm whitespace-nowrap"
+          >
+            {@offboarding_panel.account_overdue_count} akun belum dinonaktifkan
+          </span>
+        </h2>
+        <div class="grid gap-4 lg:grid-cols-3">
+          <div>
+            <h3 class="text-sm font-medium">Proses keluar berjalan</h3>
+            <p :if={@offboarding_panel.running == []} class="mt-1 text-sm">
+              Tidak ada offboarding berjalan.
+            </p>
+            <ul class="mt-1 space-y-1 text-sm">
+              <li :for={entry <- @offboarding_panel.running}>
+                <.link
+                  navigate={~p"/hr/offboarding/#{entry.offboarding.id}"}
+                  class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+                >
+                  <span class="font-medium break-words">{entry.offboarding.snapshot_name}</span>
+                  <span class="whitespace-nowrap tabular-nums">
+                    {entry.done}/{entry.total} tugas · {entry.progress_percent}%
+                  </span>
+                  <span
+                    :if={entry.overdue_count > 0}
+                    class="badge badge-error badge-sm whitespace-nowrap"
+                  >
+                    {entry.overdue_count} lewat tenggat
+                  </span>
+                  <span
+                    :if={entry.account_overdue?}
+                    class="badge badge-error badge-sm whitespace-nowrap"
+                  >
+                    Akun belum dinonaktifkan
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h3 class="text-sm font-medium">
+              Hari terakhir 7 hari ke depan
+              <span class="badge badge-warning badge-sm whitespace-nowrap tabular-nums">
+                {@offboarding_panel.effective_soon_count}
+              </span>
+            </h3>
+            <p :if={@offboarding_panel.effective_soon == []} class="mt-1 text-sm">
+              Tidak ada hari terakhir minggu ini.
+            </p>
+            <ul class="mt-1 space-y-1 text-sm">
+              <li :for={entry <- @offboarding_panel.effective_soon}>
+                <.link
+                  navigate={~p"/hr/offboarding/#{entry.offboarding.id}"}
+                  class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+                >
+                  <span class="font-medium break-words">{entry.offboarding.snapshot_name}</span>
+                  <span>
+                    hari terakhir {Calendar.strftime(entry.offboarding.effective_on, "%d/%m/%Y")}
+                  </span>
+                </.link>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h3 class="text-sm font-medium">
+              Kontrak berakhir 30 hari, offboarding belum dimulai
+              <span class="badge badge-warning badge-sm whitespace-nowrap tabular-nums">
+                {@offboarding_panel.contract_ending_count}
+              </span>
+            </h3>
+            <p :if={@offboarding_panel.contract_ending == []} class="mt-1 text-sm">
+              Semua kontrak yang mau berakhir sudah diproses.
+            </p>
+            <ul class="mt-1 space-y-1 text-sm">
+              <li :for={employee <- @offboarding_panel.contract_ending}>
+                <.link
+                  navigate={
+                    ~p"/hr/offboarding?employee_id=#{employee.id}&exit_type=kontrak_selesai&effective_on=#{Date.to_iso8601(employee.contract_until)}"
+                  }
+                  class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+                >
+                  <span class="font-medium break-words">{employee.name}</span>
+                  <span>
+                    kontrak s.d. {Calendar.strftime(employee.contract_until, "%d/%m/%Y")}
                     <span :if={employee.department}>· {employee.department.name}</span>
                   </span>
                 </.link>

@@ -19,7 +19,8 @@ defmodule HrisWeb.ProfilSayaLive do
      |> assign(:page_title, "Profil Saya")
      |> assign(:employee, Scheduling.employee_for_user(user.id))
      |> assign(:today, Hris.Attendance.jakarta_today())
-     |> assign(:onboarding_running, Hris.Onboarding.menu_flags(user).employee)}
+     |> assign(:onboarding_running, Hris.Onboarding.menu_flags(user).employee)
+     |> assign(:offboarding_running, Hris.Offboarding.menu_flags(user).employee)}
   end
 
   defp format_date(nil), do: "-"
@@ -111,6 +112,14 @@ defmodule HrisWeb.ProfilSayaLive do
           class="btn btn-primary btn-soft min-h-11"
         >
           Onboarding Saya
+        </.link>
+        <.link
+          :if={@offboarding_running}
+          navigate={~p"/offboarding-saya"}
+          id="profile-offboarding-link"
+          class="btn btn-primary btn-soft min-h-11"
+        >
+          Offboarding Saya
         </.link>
       </p>
     </Layouts.app>

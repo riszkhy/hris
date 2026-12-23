@@ -40,7 +40,7 @@ defmodule Hris.Notifications.Email do
     """
     #{greeting}
 
-    #{notification.body}#{link}
+    #{notification.email_body || notification.body}#{link}
 
     Email otomatis dari HRIS — jangan balas email ini. Atur preferensi email di menu Notifikasi.
     """

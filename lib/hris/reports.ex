@@ -23,6 +23,7 @@ defmodule Hris.Reports do
     Leave,
     Overtime,
     Payroll,
+    Offboarding,
     Onboarding,
     Recruitment,
     Repo,
@@ -39,7 +40,7 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen appraisal pelatihan onboarding)
+  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
@@ -56,6 +57,10 @@ defmodule Hris.Reports do
     "onboarding" => %{
       "daftar" => "onboarding",
       "tugas" => "onboarding_tugas"
+    },
+    "offboarding" => %{
+      "daftar" => "offboarding",
+      "tugas" => "offboarding_tugas"
     }
   }
 
@@ -69,7 +74,8 @@ defmodule Hris.Reports do
     "rekrutmen" => "Laporan Rekrutmen",
     "appraisal" => "Laporan Appraisal",
     "pelatihan" => "Laporan Pelatihan",
-    "onboarding" => "Laporan Onboarding"
+    "onboarding" => "Laporan Onboarding",
+    "offboarding" => "Laporan Offboarding"
   }
 
   @orientations %{
@@ -82,7 +88,8 @@ defmodule Hris.Reports do
     "rekrutmen" => :landscape,
     "appraisal" => :landscape,
     "pelatihan" => :landscape,
-    "onboarding" => :landscape
+    "onboarding" => :landscape,
+    "offboarding" => :landscape
   }
 
   @source_paths %{
@@ -95,7 +102,8 @@ defmodule Hris.Reports do
     "rekrutmen" => "/hr/rekrutmen",
     "appraisal" => "/hr/appraisal",
     "pelatihan" => "/hr/pelatihan",
-    "onboarding" => "/hr/onboarding"
+    "onboarding" => "/hr/onboarding",
+    "offboarding" => "/hr/offboarding"
   }
 
   def report_keys, do: @report_keys
@@ -126,6 +134,11 @@ defmodule Hris.Reports do
   # Onboarding (Sprint 17 §9): reports.export DAN onboarding.view;
   # tanpa catatan tugas/alasan lewati di dataset.
   def permissions_for("onboarding"), do: ["reports.export", "onboarding.view"]
+
+  # Offboarding (Sprint 18 §10.4): reports.export DAN
+  # offboarding.view; jenis keluar sebagai kategori turnover,
+  # tanpa rincian alasan/catatan/snapshot cuti di dataset.
+  def permissions_for("offboarding"), do: ["reports.export", "offboarding.view"]
   def permissions_for(report), do: [permission_for(report)]
 
   @doc """
@@ -235,6 +248,11 @@ defmodule Hris.Reports do
     {:ok, Enum.filter(datasets, &(&1.key == "onboarding"))}
   end
 
+  # PDF offboarding hanya daftar ringkas; rincian tugas CSV/XLSX.
+  defp select_datasets("offboarding", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key == "offboarding"))}
+  end
+
   defp select_datasets(_report, _format, _dataset_param, datasets), do: {:ok, datasets}
 
   defp check_row_limit(datasets) do
@@ -302,6 +320,7 @@ defmodule Hris.Reports do
   defp build_datasets("appraisal", params), do: build_appraisal(params)
   defp build_datasets("pelatihan", params), do: build_pelatihan(params)
   defp build_datasets("onboarding", params), do: build_onboarding(params)
+  defp build_datasets("offboarding", params), do: build_offboarding(params)
 
   defp build_absensi(params) do
     today = Attendance.jakarta_today()
@@ -1578,6 +1597,147 @@ defmodule Hris.Reports do
       Onboarding.TemplateTask.kind_label(task.kind),
       task.due_on,
       Onboarding.Task.status_label(task_entry.status),
+      yes_no(task_entry.overdue)
+    ]
+  end
+
+  # Laporan offboarding (Sprint 18 §10.4): daftar per offboarding
+  # + tugas terfilter. Permission reports.export +
+  # offboarding.view. Jenis keluar sebagai kategori turnover;
+  # tanpa rincian alasan, catatan tugas/exit interview, alasan
+  # lewati/batal, snapshot sisa cuti, nominal apa pun. Keadaan
+  # tugas otomatis dihitung dari data nyata hari ini.
+  defp build_offboarding(params) do
+    today = Attendance.jakarta_today()
+
+    with {:ok, date_from} <-
+           parse_date(params["date_from"], Date.add(today, -180), "Tanggal mulai"),
+         {:ok, date_to} <- parse_date(params["date_to"], Date.add(today, 180), "Tanggal selesai"),
+         :ok <- check_range(date_from, date_to),
+         {:ok, status} <-
+           parse_choice(
+             params["status"],
+             Offboarding.EmployeeOffboarding.statuses(),
+             "Status offboarding"
+           ),
+         {:ok, exit_type} <-
+           parse_choice(
+             params["exit_type"],
+             Offboarding.EmployeeOffboarding.exit_types(),
+             "Jenis keluar"
+           ),
+         {:ok, department_id} <- parse_department(params["department_id"]) do
+      filters = %{
+        date_from: date_from,
+        date_to: date_to,
+        status: status,
+        exit_type: exit_type,
+        department_id: department_id
+      }
+
+      entries = Offboarding.report_entries(filters, today)
+
+      daftar = %Dataset{
+        key: "offboarding",
+        sheet_name: "Offboarding",
+        columns:
+          Dataset.columns([
+            {"Nama", :text, 26},
+            {"Kode Karyawan", :text, 14},
+            {"Departemen", :text, 20},
+            {"Jabatan", :text, 20},
+            {"Status Karyawan", :text, 15},
+            {"Tanggal Masuk", :date, 14},
+            {"Tanggal Pemberitahuan", :date, 18},
+            {"Hari Terakhir", :date, 14},
+            {"Jenis Keluar", :text, 24},
+            {"Status Offboarding", :text, 18},
+            {"Progres %", :integer, 10},
+            {"Tugas Selesai", :integer, 13},
+            {"Total Tugas", :integer, 11},
+            {"Lewat Tenggat", :integer, 13},
+            {"Selesai Pada", :datetime, 17}
+          ]),
+        rows: Enum.map(entries, &offboarding_row/1)
+      }
+
+      tugas = %Dataset{
+        key: "offboarding_tugas",
+        sheet_name: "Tugas",
+        columns:
+          Dataset.columns([
+            {"Nama", :text, 26},
+            {"Kode Karyawan", :text, 14},
+            {"Tugas", :text, 42},
+            {"Penanggung Jawab", :text, 18},
+            {"Jenis", :text, 34},
+            {"Tenggat", :date, 12},
+            {"Status Tugas", :text, 14},
+            {"Lewat Tenggat", :text, 13}
+          ]),
+        rows:
+          Enum.flat_map(entries, fn entry ->
+            Enum.map(entry.tasks, &offboarding_task_row(entry, &1))
+          end)
+      }
+
+      {:ok,
+       %{
+         datasets: [daftar, tugas],
+         filters:
+           compact_filters(%{
+             "date_from" => Date.to_iso8601(date_from),
+             "date_to" => Date.to_iso8601(date_to),
+             "status" => status,
+             "exit_type" => exit_type,
+             "department_id" => department_id
+           }),
+         file_filter: nil,
+         filter_summary:
+           "Hari terakhir #{format_date_id(date_from)} s.d. #{format_date_id(date_to)}",
+         note:
+           "Keadaan tugas otomatis dihitung dari data nyata hari ini. " <>
+             "PDF hanya daftar offboarding; rincian tugas hanya CSV/XLSX. " <>
+             "Tanpa rincian alasan keluar, catatan tugas/exit interview, " <>
+             "alasan lewati/batal, dan snapshot sisa cuti."
+       }}
+    end
+  end
+
+  defp offboarding_row(entry) do
+    offboarding = entry.offboarding
+
+    [
+      offboarding.snapshot_name,
+      offboarding.snapshot_code,
+      offboarding.snapshot_department,
+      offboarding.snapshot_position,
+      offboarding.snapshot_status && Employee.status_label(offboarding.snapshot_status),
+      offboarding.snapshot_hire_date,
+      offboarding.notice_on,
+      offboarding.effective_on,
+      Offboarding.EmployeeOffboarding.exit_type_label(offboarding.exit_type),
+      Offboarding.EmployeeOffboarding.status_label(offboarding.status),
+      entry.progress_percent,
+      entry.done,
+      entry.total,
+      entry.overdue_count,
+      jakarta(offboarding.completed_at)
+    ]
+  end
+
+  defp offboarding_task_row(entry, task_entry) do
+    offboarding = entry.offboarding
+    task = task_entry.task
+
+    [
+      offboarding.snapshot_name,
+      offboarding.snapshot_code,
+      task.title,
+      Offboarding.Task.assignee_label_text(task),
+      Offboarding.TemplateTask.kind_label(task.kind),
+      task.due_on,
+      Offboarding.Task.status_label(task_entry.status),
       yes_no(task_entry.overdue)
     ]
   end

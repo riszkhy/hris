@@ -895,3 +895,83 @@ verifikasi live menyusul oleh parent (menu Onboarding HR,
 template bawaan ter-seed, mulai onboarding karyawan uji lalu
 batalkan beralasan — jangan onboarding karyawan riil sebagai uji
 tanpa sepengetahuan HR).
+
+## Sprint 18 — Offboarding Karyawan (FR-16, disetujui Riszkhy 23 Des 2026)
+
+Checklist proses keluar satu daftar yang sama untuk HR, atasan,
+dan karyawan (bila dikabari). Template disunting HR
+(`/hr/offboarding/template`) dengan satu template bawaan
+manufaktur 14 tugas ter-seed idempoten saat bootstrap (serah
+terima pekerjaan/APD/kunci, shift berakhir, sisa cuti tercatat,
+slip terakhir, penyelesaian hak, paklaring, BPJS, exit
+interview -1 hari, akun + karyawan dinonaktifkan +1 hari,
+pengalihan bawahan, konfirmasi penutupan); tugas tersalin
+snapshot saat dimulai, tenggat relatif hari kerja terakhir
+(`effective_on`), disaring status karyawan + jenis keluar
+(resign/kontrak selesai/pensiun/PHK/meninggal, OI-41/OI-42).
+Satu offboarding berjalan per karyawan (partial unique index);
+pemicu manual HR saja, kontrak berakhir 30 hari hanya sinyal
+panel dashboard. Jenis keluar terlihat pemegang
+`offboarding.view` dan masuk laporan sebagai kategori turnover;
+rincian alasan + catatan exit interview + tugas sensitif
+(penyelesaian hak, exit interview) hanya `offboarding.manage`,
+tidak tampil ke atasan/karyawan dan tidak masuk
+notifikasi/email/panel/laporan. Jenis bisa diubah HR manage
+beralasan (tercatat riwayat, tugas snapshot tidak disaring
+ulang). Karyawan dikabari kecuali meninggal dan HR bisa
+mematikan per kasus (OI-46); tanpa kabar menu/akses
+Offboarding Saya tertutup.
+
+Enam tugas otomatis dihitung dari data nyata setiap dibaca dan
+tidak bisa dicentang manual: akun dinonaktifkan, karyawan
+dinonaktifkan, penugasan shift berakhir (tombol HR menutup pada
+hari terakhir, jadwal masa depan dihapus), snapshot sisa cuti
+tercatat (dari `Leave.balance_summary/2`, pencatatan ulang
+beralasan, Harian berpenanda TBD tanpa angka), slip terakhir
+terbit (run terbit periode cut-off hari terakhir), paklaring
+terarsip (jenis dokumen baru `paklaring`, OI-45, upload HR
+saja, tidak terlihat atasan, tidak wajib). Data pendukung
+hilang tampil kembali belum berpenanda; worker harian mencatat
+terpenuhi, menandai selesai, membuka kembali. Peringatan
+keterkaitan saat memulai + di detail (appraisal/pelatihan
+berjalan, bawahan, antrean persetujuan, cuti/lembur disetujui
+sesudah hari terakhir, onboarding berjalan) tidak memblokir.
+Payroll hanya penanda periode/gajian/status slip; pesangon,
+kompensasi PKWT, dan pembayaran sisa cuti tidak dihitung
+sistem (nominal TBD/HR, tugas manual penyelesaian hak).
+Penonaktifan akun/karyawan manual HR dari detail sesudah hari
+terakhir (lebih awal wajib alasan, OI-43) lewat jalur Setting
+yang sama (token sesi terhapus, guard akun sendiri + System
+Admin aktif terakhir, audit); worker tidak menonaktifkan
+otomatis, pembatalan tidak mengaktifkan kembali apa pun.
+Mantan karyawan tidak punya akses sesudah akun nonaktif
+(OI-44); salinan slip/paklaring diserahkan HR di luar sistem.
+
+Permission baru `offboarding.view` + `offboarding.manage`
+(total **35**), bawaan HR + System Admin, migrasi menyisipkan
+ke role live pola Sprint 11-17 (rollback+up teruji, termasuk
+jenis dokumen paklaring dan kolom `email_body` notifikasi);
+atasan/karyawan/penunjuk akun lewat hubungan karyawan satu
+fungsi otorisasi. Layar HR `/hr/offboarding` (strip ringkasan,
+form mulai sejajar + pratinjau peringatan, filter
+status/jenis/departemen/lewat tenggat/hari terakhir 30 hari,
+kartu mobile, empty state — pola rapikan onboarding 859a350),
+detail (peringatan, penanda payroll + snapshot cuti, tombol
+tindakan HR, rincian sensitif khusus manage, riwayat tersaring
+untuk atasan/karyawan), template, panel halaman karyawan,
+panel dashboard (berjalan, lewat tenggat + akun belum
+dinonaktifkan ditandai, hari terakhir 7 hari, kontrak berakhir
+30 hari belum dimulai, tanpa jenis keluar), Offboarding Saya
+(menu hanya bila berjalan + dikabari, bottom nav tetap 6),
+Offboarding Bawahan. Notifikasi kategori baru `offboarding`
+netral (nama hanya in-app, email tanpa nama/jenis/alasan lewat
+`email_body`) + pengingat H-1/hari-H/lewat bucket worker
+Reminders + ringkasan mingguan HR. Laporan offboarding daftar
++ tugas CSV/XLSX, PDF daftar ringkas, permission
+`reports.export` + `offboarding.view`, audit unduhan, tanpa
+rincian alasan/catatan/snapshot cuti. Status: implementasi +
+test selesai lokal 23 Des 2026; push/deploy + verifikasi live
+menyusul oleh parent (menu Offboarding HR, template ter-seed,
+mulai offboarding karyawan uji lalu batalkan beralasan,
+`/offboarding-saya` tanpa login ditolak — jangan offboarding/
+nonaktifkan karyawan riil sebagai uji tanpa sepengetahuan HR).

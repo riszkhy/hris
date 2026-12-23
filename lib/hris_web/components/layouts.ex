@@ -46,7 +46,10 @@ defmodule HrisWeb.Layouts do
     {"/hr/pelatihan", "Pelatihan", "hero-academic-cap", ["training.view", "training.manage"]},
     # Onboarding (Sprint 17): view atau manage (manage implisit baca).
     {"/hr/onboarding", "Onboarding", "hero-rocket-launch",
-     ["onboarding.view", "onboarding.manage"]}
+     ["onboarding.view", "onboarding.manage"]},
+    # Offboarding (Sprint 18): view atau manage (manage implisit baca).
+    {"/hr/offboarding", "Offboarding", "hero-arrow-right-start-on-rectangle",
+     ["offboarding.view", "offboarding.manage"]}
   ]
 
   @atasan_menus [
@@ -83,6 +86,7 @@ defmodule HrisWeb.Layouts do
     flags = appraisal_flags(user)
     training_flags = training_flags(user)
     onboarding_flags = onboarding_flags(user)
+    offboarding_flags = offboarding_flags(user)
 
     assigns =
       assigns
@@ -90,10 +94,17 @@ defmodule HrisWeb.Layouts do
       |> assign(:module_menus, visible_module_menus(user))
       |> assign(:appraisal_flags, flags)
       |> assign(:training_flags, training_flags)
-      |> assign(:atasan_menus, atasan_menus(flags, training_flags, onboarding_flags))
+      |> assign(
+        :atasan_menus,
+        atasan_menus(flags, training_flags, onboarding_flags, offboarding_flags)
+      )
       |> assign(:onboarding_flags, onboarding_flags)
+      |> assign(:offboarding_flags, offboarding_flags)
       |> assign(:user, user)
-      |> assign(:role_menus, role_menus(user, flags, training_flags, onboarding_flags))
+      |> assign(
+        :role_menus,
+        role_menus(user, flags, training_flags, onboarding_flags, offboarding_flags)
+      )
       |> assign(:pending_count, pending_count(user))
       |> assign(:notification_unread_count, notification_unread_count(user))
 
@@ -183,7 +194,14 @@ defmodule HrisWeb.Layouts do
           </div>
           <.menu_group
             title="Saya"
-            menus={employee_sidebar_menus(@appraisal_flags, @training_flags, @onboarding_flags)}
+            menus={
+              employee_sidebar_menus(
+                @appraisal_flags,
+                @training_flags,
+                @onboarding_flags,
+                @offboarding_flags
+              )
+            }
             current_path={@current_path}
           />
         </nav>
@@ -339,10 +357,13 @@ defmodule HrisWeb.Layouts do
   defp onboarding_flags(nil), do: %{employee: false, atasan: false}
   defp onboarding_flags(user), do: Hris.Onboarding.menu_flags(user)
 
+  defp offboarding_flags(nil), do: %{employee: false, atasan: false}
+  defp offboarding_flags(user), do: Hris.Offboarding.menu_flags(user)
+
   # Appraisal Bawahan (Sprint 15) hanya tampil bila punya bawahan
   # langsung atau menjadi penilai peserta siklus berjalan.
   # Pelatihan Bawahan (Sprint 16) hanya bila punya bawahan aktif.
-  defp atasan_menus(flags, training_flags, onboarding_flags) do
+  defp atasan_menus(flags, training_flags, onboarding_flags, offboarding_flags) do
     menus = @atasan_menus
 
     menus =
@@ -361,14 +382,29 @@ defmodule HrisWeb.Layouts do
 
     # Onboarding Bawahan (Sprint 17) hanya bila ada bawahan
     # snapshot yang onboardingnya berjalan.
-    if onboarding_flags.atasan do
-      menus ++ [{"/atasan/onboarding", "Onboarding Bawahan", "hero-rocket-launch"}]
+    menus =
+      if onboarding_flags.atasan do
+        menus ++ [{"/atasan/onboarding", "Onboarding Bawahan", "hero-rocket-launch"}]
+      else
+        menus
+      end
+
+    # Offboarding Bawahan (Sprint 18) hanya bila ada bawahan
+    # snapshot yang offboardingnya berjalan.
+    if offboarding_flags.atasan do
+      menus ++
+        [{"/atasan/offboarding", "Offboarding Bawahan", "hero-arrow-right-start-on-rectangle"}]
     else
       menus
     end
   end
 
-  defp employee_sidebar_menus(appraisal_flags, training_flags, onboarding_flags) do
+  defp employee_sidebar_menus(
+         appraisal_flags,
+         training_flags,
+         onboarding_flags,
+         offboarding_flags
+       ) do
     # Navigasi bawah HP tetap 6 menu FR-08; Lembur Saya + Dokumen
     # Saya (Sprint 13) hanya sidebar desktop, pola yang sama.
     # Appraisal Saya (Sprint 15): hanya akun terhubung karyawan;
@@ -377,6 +413,8 @@ defmodule HrisWeb.Layouts do
     # navigasi bawah HP tetap 6 menu, mobile lewat Profil Saya.
     # Onboarding Saya (Sprint 17): hanya bila onboarding berjalan
     # miliknya/tugas ditunjuk; navigasi bawah HP tetap 6 menu.
+    # Offboarding Saya (Sprint 18): hanya bila offboarding
+    # berjalan miliknya dikabari/tugas ditunjuk; bawah HP tetap 6.
     Enum.map(@employee_menus, fn {path, label, icon} -> {path, label <> " Saya", icon} end) ++
       [
         {"/lembur-saya", "Lembur Saya", "hero-bolt"},
@@ -395,6 +433,12 @@ defmodule HrisWeb.Layouts do
       ) ++
       if(onboarding_flags.employee,
         do: [{"/onboarding-saya", "Onboarding Saya", "hero-rocket-launch"}],
+        else: []
+      ) ++
+      if(offboarding_flags.employee,
+        do: [
+          {"/offboarding-saya", "Offboarding Saya", "hero-arrow-right-start-on-rectangle"}
+        ],
         else: []
       )
   end
@@ -422,14 +466,14 @@ defmodule HrisWeb.Layouts do
       Hris.Authorization.can?(user, "leave.view")
   end
 
-  defp role_menus(nil, _flags, _training_flags, _onboarding_flags), do: []
+  defp role_menus(nil, _flags, _training_flags, _onboarding_flags, _offboarding_flags), do: []
 
-  defp role_menus(user, flags, training_flags, onboarding_flags) do
+  defp role_menus(user, flags, training_flags, onboarding_flags, offboarding_flags) do
     menus = visible_module_menus(user)
 
     menus =
       if show_atasan_menus?(user),
-        do: menus ++ atasan_menus(flags, training_flags, onboarding_flags),
+        do: menus ++ atasan_menus(flags, training_flags, onboarding_flags, offboarding_flags),
         else: menus
 
     menus =
@@ -449,6 +493,14 @@ defmodule HrisWeb.Layouts do
     menus =
       if onboarding_flags.employee do
         menus ++ [{"/onboarding-saya", "Onboarding Saya", "hero-rocket-launch"}]
+      else
+        menus
+      end
+
+    menus =
+      if offboarding_flags.employee do
+        menus ++
+          [{"/offboarding-saya", "Offboarding Saya", "hero-arrow-right-start-on-rectangle"}]
       else
         menus
       end

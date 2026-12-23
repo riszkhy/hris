@@ -39,15 +39,24 @@ defmodule Hris.Notifications.Notification do
     onboarding_task_reopened onboarding_auto_task_completed
     onboarding_completed onboarding_cancelled onboarding_reopened
     onboarding_task_reminder onboarding_overdue_summary
+    offboarding_started offboarding_task_completed
+    offboarding_task_skipped offboarding_task_reopened
+    offboarding_auto_task_completed offboarding_completed
+    offboarding_cancelled offboarding_reopened
+    offboarding_task_reminder offboarding_overdue_summary
+    offboarding_account_deactivated offboarding_employee_deactivated
   )
 
-  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding)
+  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding)
 
   schema "notifications" do
     field :event_type, :string
     field :category, :string
     field :title, :string
     field :body, :string
+    # Isi email netral opsional (Sprint 18 §9): bila terisi, email
+    # memakai ini, bukan body in-app yang boleh memuat nama.
+    field :email_body, :string
     field :path, :string
     field :entity_type, :string
     field :entity_id, :integer
@@ -71,6 +80,7 @@ defmodule Hris.Notifications.Notification do
   def category_label("appraisal"), do: "Appraisal"
   def category_label("pelatihan"), do: "Pelatihan"
   def category_label("onboarding"), do: "Onboarding"
+  def category_label("offboarding"), do: "Offboarding"
   def category_label(other), do: other
 
   def changeset(notification, attrs) do
@@ -81,6 +91,7 @@ defmodule Hris.Notifications.Notification do
       :category,
       :title,
       :body,
+      :email_body,
       :path,
       :entity_type,
       :entity_id,

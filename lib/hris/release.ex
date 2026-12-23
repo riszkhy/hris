@@ -32,7 +32,8 @@ defmodule Hris.Release do
 
   1. Seed 3 shift produksi (Pagi/Sore/Malam) + template appraisal
      bawaan manufaktur (Sprint 15) + template onboarding bawaan
-     manufaktur (Sprint 17) — yang sudah ada tidak
+     manufaktur (Sprint 17) + template offboarding bawaan
+     manufaktur (Sprint 18) — yang sudah ada tidak
      diubah/diduplikat, suntingan HR tidak ditimpa.
   2. Akun System Admin pertama dari secret `BOOTSTRAP_HR_EMAIL` +
      `BOOTSTRAP_HR_PASSWORD` (dipasang Riszkhy sendiri di Fly,
@@ -54,6 +55,7 @@ defmodule Hris.Release do
           Scheduling.seed_production_shifts!()
           Hris.Appraisal.seed_default_template!()
           Hris.Onboarding.seed_default_template!()
+          Hris.Offboarding.seed_default_template!()
           bootstrap_hr()
         end)
     end
