@@ -162,4 +162,8 @@ config :hris, :payroll,
     jkm_employer_bp: 30
   },
   bpjs_for_probation: true,
-  bpjs_for_contract: true
+  bpjs_for_contract: true,
+  # Sprint 19 FR-17 §5.5: tarif PPh 21 x120% tanpa NPWP/NIK valid
+  # mati secara default sampai konfirmasi konsultan pajak; slip
+  # hanya memberi peringatan. Env PPH21_NO_NPWP_SURCHARGE_ENABLED.
+  pph21_no_npwp_surcharge_enabled: false

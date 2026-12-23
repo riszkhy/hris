@@ -77,7 +77,7 @@ defmodule Hris.OnboardingTest do
 
   describe "permission baru (Sprint 17)" do
     test "33 permission, HR + System Admin bawaan dapat onboarding.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 35
+      assert length(Authorization.permission_keys()) == 36
 
       for permission <- ["onboarding.view", "onboarding.manage"] do
         assert permission in Authorization.permission_keys()

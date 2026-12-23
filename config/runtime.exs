@@ -115,7 +115,11 @@ end
 # sesuai kelas risiko perusahaan (basis poin, mis. 24 = 0,24%).
 payroll_env =
   Enum.flat_map(
-    [bpjs_for_probation: "BPJS_FOR_PROBATION", bpjs_for_contract: "BPJS_FOR_CONTRACT"],
+    [
+      bpjs_for_probation: "BPJS_FOR_PROBATION",
+      bpjs_for_contract: "BPJS_FOR_CONTRACT",
+      pph21_no_npwp_surcharge_enabled: "PPH21_NO_NPWP_SURCHARGE_ENABLED"
+    ],
     fn {key, env} ->
       case System.get_env(env) do
         nil -> []

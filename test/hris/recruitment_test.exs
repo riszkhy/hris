@@ -27,7 +27,7 @@ defmodule Hris.RecruitmentTest do
 
   describe "permission baru (Sprint 14)" do
     test "26 permission, HR + System Admin bawaan dapat recruitment.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 35
+      assert length(Authorization.permission_keys()) == 36
       assert "recruitment.view" in Authorization.permission_keys()
       assert "recruitment.manage" in Authorization.permission_keys()
 

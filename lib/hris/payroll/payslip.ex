@@ -7,6 +7,13 @@ defmodule Hris.Payroll.Payslip do
   bisa dihitung penuh (mis. kelipatan lembur libur OI-06 belum
   dikonfigurasi) — run dengan slip incomplete tidak bisa diterbitkan.
   Rincian BPJS disimpan terpisah porsi karyawan vs perusahaan.
+
+  Sprint 19 FR-17: snapshot pajak (`tax_gross_amount`,
+  `pph21_calculated` hasil mesin vs `pph21_amount` final,
+  `pph21_method`, kategori/tarif TER, override, rincian
+  rekonsiliasi masa terakhir). Slip lama `manual_lama` kolom
+  pajaknya kosong dan nominalnya tidak diubah. `pph21_amount`
+  negatif hanya pengembalian kelebihan potong rekonsiliasi.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -31,8 +38,20 @@ defmodule Hris.Payroll.Payslip do
     :bpjs_employee_total,
     :bpjs_employer_total,
     :pph21_amount,
-    :net_amount
+    :net_amount,
+    :tax_gross_amount,
+    :pph21_calculated,
+    :tax_annual_gross,
+    :tax_position_cost,
+    :tax_employee_contributions,
+    :tax_zakat,
+    :tax_ptkp_amount,
+    :tax_pkp,
+    :tax_annual_pph21,
+    :tax_previously_withheld
   ]
+
+  @tax_methods ~w(ter_bulanan rekonsiliasi ter_harian manual_lama)
 
   schema "payslips" do
     field :employee_status, :string
@@ -60,6 +79,26 @@ defmodule Hris.Payroll.Payslip do
     field :net_amount, :integer, default: 0
     field :incomplete, :boolean, default: false
     field :warnings, {:array, :string}, default: []
+    field :tax_gross_amount, :integer
+    field :pph21_calculated, :integer
+    field :pph21_method, :string
+    field :ter_category, :string
+    field :ter_rate_bp, :integer
+    field :pph21_override, :boolean, default: false
+    field :tax_final_period, :boolean, default: false
+    field :tax_ptkp_status, :string
+    field :tax_class, :string
+    field :tax_npwp_surcharge, :boolean, default: false
+    field :tax_annual_gross, :integer
+    field :tax_position_cost, :integer
+    field :tax_employee_contributions, :integer
+    field :tax_zakat, :integer
+    field :tax_ptkp_amount, :integer
+    field :tax_pkp, :integer
+    field :tax_annual_pph21, :integer
+    field :tax_previously_withheld, :integer
+    field :tax_months_worked, :integer
+    field :tax_opening_included, :boolean, default: false
 
     belongs_to :payroll_run, Hris.Payroll.Run
     belongs_to :employee, Hris.Employees.Employee
@@ -81,7 +120,17 @@ defmodule Hris.Payroll.Payslip do
         :attendance_days,
         :overtime_minutes,
         :incomplete,
-        :warnings
+        :warnings,
+        :pph21_method,
+        :ter_category,
+        :ter_rate_bp,
+        :pph21_override,
+        :tax_final_period,
+        :tax_ptkp_status,
+        :tax_class,
+        :tax_npwp_surcharge,
+        :tax_months_worked,
+        :tax_opening_included
       ] ++ @money_fields
     )
     |> validate_required([:payroll_run_id, :employee_id, :employee_status])
@@ -90,5 +139,22 @@ defmodule Hris.Payroll.Payslip do
     |> unique_constraint([:payroll_run_id, :employee_id], name: :payslips_run_employee_unique)
     |> assoc_constraint(:payroll_run)
     |> assoc_constraint(:employee)
+    |> validate_inclusion(:pph21_method, @tax_methods)
+    |> validate_inclusion(:ter_category, ~w(A B C))
+    |> check_constraint(:pph21_method, name: :payslips_pph21_method_valid)
+    |> check_constraint(:ter_category, name: :payslips_ter_category_valid)
+    |> check_constraint(:pph21_amount,
+      name: :payslips_pph21_negative_only_reconciliation,
+      message: "negatif hanya untuk pengembalian rekonsiliasi masa terakhir"
+    )
   end
+
+  def tax_methods, do: @tax_methods
+
+  def pph21_method_label("ter_bulanan"), do: "TER bulanan"
+  def pph21_method_label("rekonsiliasi"), do: "Rekonsiliasi masa terakhir"
+  def pph21_method_label("ter_harian"), do: "TER harian"
+  def pph21_method_label("manual_lama"), do: "Manual (slip lama)"
+  def pph21_method_label(nil), do: "Belum dihitung"
+  def pph21_method_label(other), do: other
 end

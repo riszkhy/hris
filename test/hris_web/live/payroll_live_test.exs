@@ -60,8 +60,12 @@ defmodule HrisWeb.PayrollLiveTest do
 
       assert has_element?(view, "#config-complete")
 
+      # Sprint 19: profil pajak wajib sebelum generate/publish.
+      tax_profile_fixture(employee)
+
       {:ok, view, _html} = live(conn, ~p"/hr/penggajian")
       assert has_element?(view, "#payroll-config-status")
+      assert has_element?(view, "#tax-completeness-panel")
 
       {:error, {:live_redirect, %{to: show_path}}} =
         view
@@ -139,7 +143,8 @@ defmodule HrisWeb.PayrollLiveTest do
       {:ok, view, html} = live(conn_employee, ~p"/slip-gaji-saya")
       assert has_element?(view, "#payslip-detail")
       assert has_element?(view, "#bpjs-breakdown")
-      assert html =~ "PPh 21 (isian manual HR)"
+      assert html =~ "Rincian PPh 21"
+      assert has_element?(view, "#pph21-detail")
       refute html =~ "Orang Lain"
 
       conn_other = log_in_user(conn, other_user)

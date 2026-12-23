@@ -37,6 +37,8 @@ defmodule Hris.Authorization do
     {"payroll.manage", "Kelola run & koreksi slip draf", "Penggajian"},
     {"payroll.publish", "Terbitkan penggajian", "Penggajian"},
     {"salary_config.manage", "Kelola konfigurasi gaji", "Penggajian"},
+    {"payroll.tax", "Lihat & kelola data pajak karyawan (PTKP, klasifikasi, NPWP, saldo awal)",
+     "Penggajian"},
     {"reports.export", "Unduh laporan (absensi, lembur, cuti, karyawan, Harian 21)", "Laporan"},
     {"reports.export_payroll", "Unduh laporan payroll (memuat gaji)", "Laporan"},
     {"reports.export_appraisal", "Unduh laporan appraisal (memuat nilai)", "Laporan"},

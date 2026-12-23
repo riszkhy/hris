@@ -308,10 +308,10 @@ cek manual di perangkat (termasuk prompt pasang Android dan
 
 | Rute | Isi |
 |---|---|
-| `/hr/penggajian` | Daftar periode payroll, buat run gajian tanggal 25, status konfigurasi tarif lembur (HR saja) |
+| `/hr/penggajian` | Daftar periode payroll, buat run gajian tanggal 25, status konfigurasi tarif lembur, panel kelengkapan data pajak (HR saja) |
 | `/hr/penggajian/konfigurasi-gaji` | Konfigurasi gaji per karyawan oleh HR (HR saja) |
-| `/hr/penggajian/:id` | Generate ulang slip draf, daftar konfigurasi belum lengkap, koreksi komponen + PPh 21 manual dengan audit, terbitkan slip (HR saja) |
-| `/slip-gaji-saya` | Karyawan: slip terbit miliknya saja + rincian BPJS |
+| `/hr/penggajian/:id` | Generate ulang slip draf, daftar konfigurasi belum lengkap, rincian PPh 21 TER/rekonsiliasi, koreksi komponen + override PPh 21 beralasan dengan audit, penanda masa pajak terakhir, ekspor payroll + PPh 21, terbitkan slip (HR saja) |
+| `/slip-gaji-saya` | Karyawan: slip terbit miliknya saja + rincian BPJS + rincian PPh 21 |
 
 Aturan payroll: cut-off 21 bulan lalu – 20 bulan ini, gajian dan
 slip terbit tanggal 25. Komponen pokok + tunjangan + uang makan +
@@ -355,12 +355,19 @@ terdaftar (`bpjs_full_enrolled`). BPJS selama probation/kontrak
 `BPJS_FOR_PROBATION` / `BPJS_FOR_CONTRACT` (default referensi
 `true`); dimatikan = BPJS nol dengan peringatan di slip.
 
-PPh 21 **manual**: default 0 berlabel manual/TBD, diisi/dikoreksi
-HR per slip pada jendela koreksi; mesin TER tidak dibangun.
-Koreksi komponen slip draf (termasuk PPh 21) tercatat audit per
-field (lama/baru/pelaku/alasan) dan bruto/bersih dihitung ulang;
-koreksi komponen upah tidak menghitung ulang BPJS (koreksi
-potongan BPJS karyawan secara eksplisit bila perlu). Generate
+PPh 21 **otomatis TER** sejak Sprint 19 (FR-17, lihat bagian
+Sprint 19 di bawah): profil pajak per tahun wajib diisi HR
+(kosong = slip incomplete, bukan default TK/0), bruto pajak =
+bruto slip + iuran perusahaan JKK/JKM/Kesehatan, masa pajak =
+bulan gajian, pegawai tetap Jan–Nov TER bulanan dan
+Desember/bulan berhenti rekonsiliasi setahun, tidak tetap
+dibayar bulanan TER sepanjang tahun. Koreksi komponen slip draf
+tercatat audit per field (lama/baru/pelaku/alasan) dan
+bruto/bersih dihitung ulang; koreksi komponen upah tidak
+menghitung ulang BPJS (koreksi potongan BPJS karyawan secara
+eksplisit bila perlu) tetapi menghitung ulang PPh 21 mesin,
+kecuali override manual dipertahankan + peringatan. Mengubah
+PPh 21 = override dan wajib alasan. Generate
 ulang run draf menghapus slip draf beserta koreksinya. Run terbit
 immutable: generate/koreksi/terbit ulang ditolak, slip draf tidak
 pernah terlihat karyawan. Job Oban pengingat cut-off berjalan
@@ -975,3 +982,91 @@ menyusul oleh parent (menu Offboarding HR, template ter-seed,
 mulai offboarding karyawan uji lalu batalkan beralasan,
 `/offboarding-saya` tanpa login ditolak — jangan offboarding/
 nonaktifkan karyawan riil sebagai uji tanpa sepengetahuan HR).
+
+## Sprint 19 — PPh 21 TER Otomatis (FR-17, disetujui Riszkhy 23 Des 2026)
+
+PPh 21 slip terhitung otomatis menggantikan isian manual default
+0. Tabel TER A (44 lapisan)/B (40)/C (41) + harian ditranskrip
+dari Lampiran PP 58/2023 teks PDF resmi (JDIH Kemenkeu) dan
+dicocokkan penuh dengan tabel pembanding 23 Des 2026 (verifikasi
+ganda); mesin murni `Hris.Payroll.Tax` berversi `PP58-2023`
+diuji contoh resmi DJP (TK/0 Rp8jt → A 1,5% = Rp120.000) dan
+lampiran PMK 168/2023 (K/0 Rp10jt iuran Rp100rb: Jan–Nov
+Rp200.000, Desember Rp515.000), batas 0% A/B/C, dan TER harian
+(≤Rp450rb 0%; ≤Rp2,5jt 0,5%; di atasnya Pasal 17 × 50% bruto).
+
+Profil pajak per karyawan per tahun pajak
+(`employee_tax_profiles` + riwayat): status PTKP awal tahun
+(kategori TER + nilai PTKP diturunkan kode), klasifikasi pajak
+terpisah dari status HR (usulan Tetap/Kontrak = pegawai tetap,
+Harian dibayar bulanan = tidak tetap bulanan; wajib dikonfirmasi
+HR per karyawan), status NPWP/NIK **tanpa nomor penuh**
+(valid/tidak ada/belum dicek + tanggal + pemeriksa), saldo awal
+tahun berjalan beralasan + sumber, zakat tahunan via perusahaan.
+Profil kosong = slip `incomplete` + peringatan "status PTKP
+belum diisi" dan run tidak bisa diterbitkan — pajak tidak
+ditebak, tidak ada default TK/0 massal. Profil terkunci sesudah
+slip pertama tahun itu terbit kecuali koreksi HR beralasan
+(hanya memengaruhi draf berikutnya). Data pajak di halaman
+karyawan hanya pemegang permission baru `payroll.tax`
+(35 → 36, bawaan HR + System Admin, migrasi menyisipkan ke role
+live pola Sprint 11–18, rollback+up teruji di atas data lama);
+panel kelengkapan data pajak di halaman Penggajian menagih
+profil kosong/NPWP belum dicek/tanpa NPWP.
+
+Hitungan: bruto pajak = bruto slip + iuran perusahaan
+JKK/JKM/Kesehatan (JHT/JP perusahaan tidak masuk; iuran
+JHT/JP karyawan baru pengurang masa terakhir), masa pajak =
+bulan tanggal gajian 25 (bukan bulan cut-off). Pegawai tetap
+Jan–Nov TER bulanan; Desember otomatis masa terakhir dan bulan
+berhenti ditandai HR per slip draf (sistem mengingatkan bila
+offboarding efektif pada periode itu) → rekonsiliasi setahun
+dari slip terbit masa sebelumnya + saldo awal (biaya jabatan
+5% maks Rp500rb × bulan bekerja, iuran JHT/JP karyawan, zakat,
+PTKP, PKP dibulatkan ke bawah ribuan, tarif Pasal 17, dikurangi
+sudah dipotong); negatif = **pengembalian PPh 21** penambah
+bersih + pengingat tenggat akhir bulan berikutnya di layar run.
+Tidak tetap dibayar bulanan TER sepanjang tahun termasuk
+Desember tanpa rekonsiliasi; tidak tetap harian mesinnya
+dibangun + ditest, pembayaran harian di luar run bulanan belum
+didukung (slip incomplete berperingatan, bukan dihitung salah).
+Snapshot rincian pajak tersimpan di slip (bruto pajak, hasil
+mesin `pph21_calculated` vs final `pph21_amount`, metode,
+kategori/tarif, override, rincian setahun) dan tampil di slip
+karyawan + layar HR dengan bahasa awam; slip lama
+`manual_lama` nominalnya tidak diubah/dihitung ulang dan
+akumulasi Desember memakainya apa adanya (bruto pajak didekati
+bruto + iuran perusahaan tersimpan, dinyatakan peringatan).
+Koreksi PPh 21 = override **wajib alasan**; koreksi komponen
+menghitung ulang pajak kecuali override dipertahankan +
+peringatan "komponen berubah sesudah override". Tarif ×120%
+tanpa NPWP/NIK valid di belakang flag konfigurasi
+`PPH21_NO_NPWP_SURCHARGE_ENABLED` **mati secara default**
+(menunggu konfirmasi konsultan pajak): slip hanya memberi
+peringatan menonjol; NPWP belum dicek dihitung normal +
+peringatan (tidak incomplete).
+
+Laporan baru `pph21` (permission `reports.export_payroll`,
+audit unduhan per dataset): rekap per masa pajak (dipotong dan
+pengembalian terpisah, total untuk dicocokkan setoran),
+tiga berkas XLSX siap converter Coretax BPMP (masa pegawai
+tetap)/BPA1 (masa terakhir)/BP21 (tidak tetap) dengan kolom
+identitas NPWP/NIK **dikosongkan** untuk dilengkapi HR dari
+data perusahaan, dan rekap tahunan per karyawan; PDF rekap
+masa ringkas. Label jujur di berkas: siap converter secara isi,
+nama kolom **belum diverifikasi persis** template converter
+resmi DJP — HR wajib mencocokkan template resmi Coretax sebelum
+unggah; integrasi langsung Coretax/e-Bupot, THR/bonus/pesangon,
+dan gross-up di luar scope. Status: implementasi + test selesai
+lokal 23 Des 2026; push/deploy + verifikasi live menyusul oleh
+parent (HR mengisi profil pajak semua karyawan aktif sebelum
+run berikutnya digenerate — run akan incomplete sampai terisi;
+jangan generate/publish run riil sebagai uji tanpa
+sepengetahuan HR). Keputusan Riszkhy 23 Des 2026:
+**implementasikan spesifikasi + semua default usulan** —
+OI-47 masa pajak bulan gajian, OI-48 pajak ditanggung karyawan
+(gross-up ditunda), OI-49 NPWP/NIK tanpa nomor penuh, OI-50
+belum dicek hitung normal + peringatan dan ×120% flag mati
+default, OI-51 slip manual lama apa adanya + saldo awal isian
+HR, klasifikasi usulan dikonfirmasi HR per karyawan, ekspor
+siap converter (bukan XML langsung).

@@ -91,8 +91,16 @@ defmodule Hris.PayrollTest do
       assert slip.bpjs_jkm_employer == 14_250
       assert slip.bpjs_employee_total == 190_000
       assert slip.bpjs_employer_total == 486_400
-      assert slip.pph21_amount == 0
-      assert slip.net_amount == 5_810_000
+      # Sprint 19: bruto pajak 6.000.000 + JKK 11.400 + JKM 14.250
+      # + Kesehatan perusahaan 190.000 = 6.215.650; TK/0 kategori A
+      # lapisan >5.950.000-6.300.000 tarif 0,75% = 46.617.
+      assert slip.tax_gross_amount == 6_215_650
+      assert slip.pph21_method == "ter_bulanan"
+      assert slip.ter_category == "A"
+      assert slip.ter_rate_bp == 75
+      assert slip.pph21_calculated == 46_617
+      assert slip.pph21_amount == 46_617
+      assert slip.net_amount == 5_810_000 - 46_617
       refute slip.incomplete
     end
   end
@@ -190,6 +198,10 @@ defmodule Hris.PayrollTest do
       assert slip.bpjs_jkk_employer == 3_600
       assert slip.bpjs_jkm_employer == 4_500
       assert slip.bpjs_employer_total == 8_100
+      # Tidak tetap bulanan: bruto pajak 1.988.100, TER A 0%.
+      assert slip.tax_class == "tidak_tetap_bulanan"
+      assert slip.tax_gross_amount == 1_988_100
+      assert slip.pph21_amount == 0
       assert slip.net_amount == 1_980_000
     end
   end
@@ -264,11 +276,12 @@ defmodule Hris.PayrollTest do
                )
 
       assert corrected.pph21_amount == 50_000
-      assert corrected.net_amount == slip.net_amount - 50_000
+      assert corrected.pph21_override
+      assert corrected.net_amount == slip.net_amount - (50_000 - slip.pph21_amount)
 
       assert [correction] = Payroll.list_corrections(slip.id)
       assert correction.field == "pph21_amount"
-      assert correction.old_value == 0
+      assert correction.old_value == slip.pph21_amount
       assert correction.new_value == 50_000
       assert correction.corrected_by_id == hr_user.id
       assert correction.reason == "hasil hitung manual"

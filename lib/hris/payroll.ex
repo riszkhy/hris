@@ -20,8 +20,22 @@ defmodule Hris.Payroll do
   BPJS memakai tarif referensi standar yang terkonfigurasi
   (`config :hris, :payroll`, satuan basis poin) — bukan keputusan
   perusahaan. BPJS selama probation/kontrak (OI-08) adalah toggle
-  konfigurasi. PPh 21 manual oleh HR (default 0, mesin TER tidak
-  dibangun): dikoreksi HR pada jendela koreksi 21–25.
+  konfigurasi.
+
+  Sprint 19 FR-17: PPh 21 otomatis (`Hris.Payroll.Tax`, TER
+  PP 58/2023). Profil pajak per tahun (`TaxProfile`) kosong =
+  slip incomplete + publish terblokir (pajak tidak ditebak, bukan
+  default TK/0). Bruto pajak = bruto slip + iuran perusahaan
+  JKK/JKM/Kesehatan; masa pajak = bulan tanggal gajian (25).
+  Pegawai tetap Jan–Nov TER bulanan, Desember/bulan berhenti yang
+  ditandai HR rekonsiliasi Pasal 17 (negatif = pengembalian);
+  tidak tetap dibayar bulanan TER sepanjang tahun termasuk
+  Desember; tidak tetap harian mesinnya ada, pembayaran harian di
+  luar run bulanan belum didukung (slip incomplete). Koreksi
+  PPh 21 = override beralasan wajib; koreksi komponen menghitung
+  ulang pajak kecuali override dipertahankan + peringatan.
+  Tarif x120% tanpa NPWP di belakang flag konfigurasi mati
+  default (§5.5). Slip lama `manual_lama` tidak diubah.
   """
   import Ecto.Query, warn: false
   require Logger
@@ -32,7 +46,7 @@ defmodule Hris.Payroll do
   alias Hris.Notifications
   alias Hris.Notifications.Events
   alias Hris.Overtime.Request, as: OvertimeRequest
-  alias Hris.Payroll.{Correction, Payslip, Run, SalaryConfig}
+  alias Hris.Payroll.{Correction, Payslip, Run, SalaryConfig, Tax, TaxProfile, TaxProfileHistory}
   alias Hris.Repo
 
   # Tarif referensi BPJS standar (basis poin: 100 = 1%). Terkonfigurasi
@@ -76,7 +90,10 @@ defmodule Hris.Payroll do
       overtime_rate_per_hour: Keyword.get(overtime, :rate_per_hour),
       overtime_flat_rate: Keyword.get(overtime, :flat_rate),
       overtime_daily_flat_per_hour: Keyword.get(overtime, :daily_flat_per_hour),
-      overtime_holiday_multiplier: Keyword.get(overtime, :holiday_multiplier)
+      overtime_holiday_multiplier: Keyword.get(overtime, :holiday_multiplier),
+      # Sprint 19 §5.5: mati default sampai konfirmasi konsultan.
+      pph21_no_npwp_surcharge_enabled:
+        Keyword.get(payroll, :pph21_no_npwp_surcharge_enabled, false)
     }
   end
 
@@ -168,6 +185,193 @@ defmodule Hris.Payroll do
 
   defp require_field(reasons, nil, message), do: reasons ++ [message]
   defp require_field(reasons, _value, _message), do: reasons
+
+  ## Profil pajak karyawan (Sprint 19 FR-17 §4)
+
+  @doc "True bila user boleh melihat/mengubah data pajak karyawan."
+  def can_tax?(user), do: Hris.Authorization.can?(user, "payroll.tax")
+
+  @doc "Profil pajak karyawan pada tahun pajak (nil = belum diisi HR)."
+  def get_tax_profile(employee_id, tax_year) do
+    Repo.get_by(TaxProfile, employee_id: employee_id, tax_year: tax_year)
+  end
+
+  @doc "Profil pajak karyawan semua tahun, terbaru dulu, + riwayat."
+  def list_tax_profiles(employee_id) do
+    Repo.all(
+      from t in TaxProfile,
+        where: t.employee_id == ^employee_id,
+        order_by: [desc: t.tax_year],
+        preload: [:npwp_checked_by, history: :actor]
+    )
+  end
+
+  def change_tax_profile(%TaxProfile{} = profile, attrs \\ %{}),
+    do: TaxProfile.changeset(profile, attrs)
+
+  @doc """
+  Simpan (buat/perbarui) profil pajak oleh pemegang `payroll.tax`
+  (user nil = internal/test, pola RBAC lama). Aturan:
+
+  - klasifikasi kosong diisi usulan dari status HR, HR tetap yang
+    menyetujui lewat form (tercatat riwayat);
+  - saldo awal bukan nol wajib alasan + sumber (§4.4);
+  - sesudah slip pertama tahun itu terbit, perubahan profil wajib
+    alasan koreksi dan hanya memengaruhi slip draf berikutnya
+    (slip terbit tidak berubah, §4.1);
+  - setiap simpan tercatat di riwayat.
+  """
+  def upsert_tax_profile(%Employee{} = employee, attrs, user, reason \\ nil) do
+    cond do
+      user && not can_tax?(user) ->
+        {:error, :unauthorized}
+
+      true ->
+        attrs = normalize_tax_attrs(employee, attrs)
+        tax_year = attrs["tax_year"] || attrs[:tax_year]
+        existing = tax_year && get_tax_profile(employee.id, parse_year(tax_year))
+        profile = existing || %TaxProfile{employee_id: employee.id}
+        changeset = TaxProfile.changeset(profile, attrs)
+
+        cond do
+          not changeset.valid? ->
+            {:error, changeset}
+
+          opening_without_reason?(changeset, reason) ->
+            {:error, :opening_reason_required}
+
+          existing && published_slip_in_year?(employee.id, profile.tax_year) &&
+            profile_changed?(changeset) && blank?(reason) ->
+            {:error, :correction_reason_required}
+
+          true ->
+            Repo.transaction(fn ->
+              changeset =
+                if Ecto.Changeset.get_field(changeset, :npwp_status) != "belum_dicek" do
+                  changeset
+                  |> Ecto.Changeset.put_change(
+                    :npwp_checked_on,
+                    Ecto.Changeset.get_field(changeset, :npwp_checked_on) ||
+                      Hris.Attendance.jakarta_today()
+                  )
+                  |> Ecto.Changeset.put_change(:npwp_checked_by_id, user && user.id)
+                else
+                  changeset
+                end
+
+              {:ok, saved} = Repo.insert_or_update(changeset)
+
+              {:ok, _} =
+                %TaxProfileHistory{}
+                |> TaxProfileHistory.changeset(%{
+                  tax_profile_id: saved.id,
+                  actor_id: user && user.id,
+                  action: if(existing, do: "diperbarui", else: "dibuat"),
+                  detail:
+                    "PTKP #{Tax.ptkp_label(saved.ptkp_status)}, " <>
+                      "#{Tax.tax_class_label(saved.tax_class)}, " <>
+                      "NPWP: #{Tax.npwp_status_label(saved.npwp_status)}" <>
+                      if(TaxProfile.opening_recorded?(saved),
+                        do:
+                          ", saldo awal tercatat (#{saved.opening_source || "sumber tidak diisi"})",
+                        else: ""
+                      ),
+                  reason: reason
+                })
+                |> Repo.insert()
+
+              saved
+            end)
+        end
+    end
+  end
+
+  defp normalize_tax_attrs(employee, attrs) do
+    attrs =
+      Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
+
+    attrs
+    |> Map.put_new("tax_class", Tax.suggested_tax_class(employee.status))
+    |> then(fn attrs ->
+      if blank?(attrs["tax_class"]),
+        do: Map.put(attrs, "tax_class", Tax.suggested_tax_class(employee.status)),
+        else: attrs
+    end)
+  end
+
+  defp parse_year(year) when is_integer(year), do: year
+
+  defp parse_year(year) when is_binary(year) do
+    case Integer.parse(year) do
+      {parsed, ""} -> parsed
+      _ -> nil
+    end
+  end
+
+  defp parse_year(_year), do: nil
+
+  defp blank?(nil), do: true
+  defp blank?(value) when is_binary(value), do: String.trim(value) == ""
+  defp blank?(_value), do: false
+
+  defp opening_without_reason?(changeset, reason) do
+    opening_fields = [
+      :opening_gross,
+      :opening_pph21,
+      :opening_employee_contributions,
+      :opening_months,
+      :opening_zakat
+    ]
+
+    opening_set? =
+      Enum.any?(opening_fields, fn field ->
+        (Ecto.Changeset.get_field(changeset, field) || 0) > 0
+      end)
+
+    opening_set? && blank?(reason)
+  end
+
+  defp profile_changed?(changeset), do: changeset.changes != %{}
+
+  defp published_slip_in_year?(employee_id, tax_year) do
+    Repo.exists?(
+      from p in Payslip,
+        join: r in Run,
+        on: r.id == p.payroll_run_id,
+        where:
+          p.employee_id == ^employee_id and r.status == "published" and
+            fragment("EXTRACT(YEAR FROM ?)::int", r.payday_date) == ^tax_year
+    )
+  end
+
+  @doc """
+  Panel kelengkapan data pajak tahun berjalan (§6): karyawan aktif
+  tanpa profil PTKP, NPWP belum dicek, dan tanpa NPWP/NIK valid.
+  """
+  def tax_completeness(tax_year) do
+    employees =
+      Employee
+      |> where([e], e.active == true)
+      |> order_by([e], asc: e.name)
+      |> Repo.all()
+
+    profiles =
+      Repo.all(from t in TaxProfile, where: t.tax_year == ^tax_year)
+      |> Map.new(&{&1.employee_id, &1})
+
+    %{
+      tax_year: tax_year,
+      missing_profile: Enum.reject(employees, &Map.has_key?(profiles, &1.id)),
+      npwp_unchecked:
+        Enum.filter(employees, fn employee ->
+          match?(%TaxProfile{npwp_status: "belum_dicek"}, profiles[employee.id])
+        end),
+      npwp_missing:
+        Enum.filter(employees, fn employee ->
+          match?(%TaxProfile{npwp_status: "tidak_ada"}, profiles[employee.id])
+        end)
+    }
+  end
 
   ## Run
 
@@ -330,6 +534,13 @@ defmodule Hris.Payroll do
   komponen upah tidak menghitung ulang BPJS — koreksi
   `bpjs_employee_total` secara eksplisit bila perlu (rincian BPJS
   tetap hasil generate).
+
+  Sprint 19 §5.7: koreksi `pph21_amount` adalah override dan
+  **wajib alasan**; hasil mesin tersimpan di `pph21_calculated`.
+  Koreksi komponen upah menghitung ulang PPh 21 mesin karena bruto
+  pajak berubah — kecuali slip sudah di-override, override
+  dipertahankan + peringatan periksa kembali. PPh 21 negatif hanya
+  pada rekonsiliasi masa terakhir (pengembalian).
   """
   def correct_payslip(%Payslip{} = payslip, attrs, user, reason \\ nil) do
     run = Repo.get!(Run, payslip.payroll_run_id)
@@ -350,34 +561,41 @@ defmodule Hris.Payroll do
             {field, Map.fetch!(payslip, field), value}
           end
 
+        pph_change = Enum.find(changes, fn {field, _old, _new} -> field == :pph21_amount end)
+
         cond do
-          Enum.any?(changes, fn {_field, _old, new} -> new < 0 end) ->
+          Enum.any?(changes, fn {field, _old, new} ->
+            new < 0 and not (field == :pph21_amount and payslip.pph21_method == "rekonsiliasi")
+          end) ->
             {:error, :negative_amount}
+
+          pph_change && blank?(reason) ->
+            {:error, :pph21_reason_required}
 
           changes == [] ->
             {:ok, payslip}
 
           true ->
             Repo.transaction(fn ->
-              updated_attrs =
-                changes
-                |> Map.new(fn {field, _old, new} -> {field, new} end)
-                |> recompute_totals(payslip)
-
+              updated_attrs = correction_attrs(run, payslip, changes, pph_change)
               {:ok, updated} = payslip |> Payslip.changeset(updated_attrs) |> Repo.update()
 
               for {field, old, new} <- changes do
-                {:ok, _} =
-                  %Correction{}
-                  |> Correction.changeset(%{
-                    payslip_id: payslip.id,
-                    field: Atom.to_string(field),
-                    old_value: old,
-                    new_value: new,
-                    reason: reason,
-                    corrected_by_id: user && user.id
-                  })
-                  |> Repo.insert()
+                insert_correction!(payslip.id, field, old, new, reason, user)
+              end
+
+              # Hitung ulang mesin akibat koreksi komponen juga
+              # teraudit, terpisah dari override manual.
+              if is_nil(pph_change) and updated.pph21_calculated != payslip.pph21_calculated and
+                   not is_nil(updated.pph21_calculated) do
+                insert_correction!(
+                  payslip.id,
+                  :pph21_calculated,
+                  payslip.pph21_calculated || 0,
+                  updated.pph21_calculated,
+                  "hitung ulang otomatis sesudah koreksi komponen",
+                  user
+                )
               end
 
               updated
@@ -386,17 +604,225 @@ defmodule Hris.Payroll do
     end
   end
 
-  defp recompute_totals(changes, payslip) do
-    merged = Map.merge(Map.take(payslip, @correctable_fields), changes)
+  defp insert_correction!(payslip_id, field, old, new, reason, user) do
+    {:ok, _} =
+      %Correction{}
+      |> Correction.changeset(%{
+        payslip_id: payslip_id,
+        field: Atom.to_string(field),
+        old_value: old,
+        new_value: new,
+        reason: reason,
+        corrected_by_id: user && user.id
+      })
+      |> Repo.insert()
+  end
+
+  @wage_fields [
+    :basic_salary,
+    :allowance,
+    :meal_amount,
+    :transport_amount,
+    :daily_wage_amount,
+    :overtime_amount
+  ]
+
+  defp correction_attrs(run, payslip, changes, pph_change) do
+    change_map = Map.new(changes, fn {field, _old, new} -> {field, new} end)
+    merged = Map.merge(Map.take(payslip, @correctable_fields), change_map)
 
     gross =
       merged.basic_salary + merged.allowance + merged.meal_amount + merged.transport_amount +
         merged.daily_wage_amount + merged.overtime_amount
 
-    Map.merge(changes, %{
-      gross_amount: gross,
-      net_amount: gross - merged.bpjs_employee_total - merged.pph21_amount
-    })
+    component_changed? = Enum.any?(changes, fn {field, _o, _n} -> field in @wage_fields end)
+
+    base = Map.merge(change_map, %{gross_amount: gross})
+
+    attrs =
+      if component_changed? or pph_change do
+        recalculate_tax_attrs(run, payslip, gross, merged, pph_change, component_changed?)
+        |> Map.merge(base)
+        # pph21_amount final ditentukan logika pajak (mesin /
+        # override dipertahankan / override manual baru), bukan
+        # sekadar change_map.
+        |> Map.put(
+          :pph21_amount,
+          recalculated_pph_amount(run, payslip, gross, merged, pph_change, component_changed?)
+        )
+      else
+        base
+      end
+
+    Map.put(
+      attrs,
+      :net_amount,
+      gross - merged.bpjs_employee_total - Map.fetch!(attrs, :pph21_amount)
+    )
+  end
+
+  # Hitung ulang snapshot pajak sesudah koreksi. Mengembalikan attrs
+  # pajak (tanpa pph21_amount final; lihat recalculated_pph_amount/6
+  # yang memakai hasil yang sama lewat process dictionary-free
+  # recompute — fungsi murni + query akumulasi yang sama).
+  defp recalculate_tax_attrs(run, payslip, gross, _merged, pph_change, component_changed?) do
+    {tax_attrs, tax_warnings, tax_incomplete?} = tax_recompute(run, payslip, gross)
+
+    warnings = fresh_warnings(payslip.warnings, tax_warnings)
+
+    warnings =
+      if is_nil(pph_change) and payslip.pph21_override and component_changed? do
+        Enum.uniq(
+          warnings ++
+            ["komponen berubah sesudah override PPh 21, periksa kembali override-nya"]
+        )
+      else
+        warnings
+      end
+
+    incomplete? =
+      tax_incomplete? or
+        Enum.any?(warnings, &String.contains?(&1, "belum dikonfigurasi (OI-"))
+
+    override? =
+      cond do
+        pph_change ->
+          {_field, _old, manual} = pph_change
+          manual != tax_attrs.pph21_calculated
+
+        component_changed? ->
+          payslip.pph21_override
+
+        true ->
+          payslip.pph21_override
+      end
+
+    tax_attrs
+    |> Map.put(:pph21_override, override?)
+    |> Map.put(:warnings, warnings)
+    |> Map.put(:incomplete, incomplete?)
+  end
+
+  defp recalculated_pph_amount(run, payslip, gross, merged, pph_change, component_changed?) do
+    cond do
+      pph_change ->
+        {_field, _old, manual} = pph_change
+        manual
+
+      component_changed? and payslip.pph21_override ->
+        payslip.pph21_amount
+
+      component_changed? ->
+        {tax_attrs, _warnings, _incomplete?} = tax_recompute(run, payslip, gross)
+        tax_attrs.pph21_calculated || 0
+
+      true ->
+        merged.pph21_amount
+    end
+  end
+
+  defp tax_recompute(run, payslip, gross) do
+    employee = Repo.get!(Employee, payslip.employee_id)
+    profile = get_tax_profile(payslip.employee_id, run.payday_date.year)
+
+    tax_gross =
+      gross + payslip.bpjs_jkk_employer + payslip.bpjs_jkm_employer +
+        payslip.bpjs_kesehatan_employer
+
+    compute_tax(
+      run,
+      employee,
+      profile,
+      tax_gross,
+      payslip.bpjs_jht_employee + payslip.bpjs_jp_employee,
+      payslip.tax_final_period,
+      config()
+    )
+  end
+
+  @doc """
+  Tandai/lepas penanda masa pajak terakhir per karyawan pada slip
+  draf (bulan berhenti, §5.3; Desember otomatis masa terakhir dan
+  tidak bisa dilepas). Hanya pegawai tetap pajak; hitungan pajak
+  dihitung ulang (override dipertahankan + peringatan), tercatat
+  audit koreksi.
+  """
+  def mark_tax_final_period(%Payslip{} = payslip, marked, user, reason \\ nil)
+      when is_boolean(marked) do
+    run = Repo.get!(Run, payslip.payroll_run_id)
+    profile = get_tax_profile(payslip.employee_id, run.payday_date.year)
+
+    cond do
+      user && not Hris.Authorization.can?(user, "payroll.manage") ->
+        {:error, :unauthorized}
+
+      run.status == "published" ->
+        {:error, :published}
+
+      not match?(%TaxProfile{tax_class: "pegawai_tetap"}, profile) ->
+        {:error, :not_pegawai_tetap}
+
+      run.payday_date.month == 12 and not marked ->
+        {:error, :december_final_period}
+
+      payslip.tax_final_period == marked ->
+        {:ok, payslip}
+
+      true ->
+        Repo.transaction(fn ->
+          employee = Repo.get!(Employee, payslip.employee_id)
+
+          {tax_attrs, tax_warnings, tax_incomplete?} =
+            compute_tax(
+              run,
+              employee,
+              profile,
+              payslip.tax_gross_amount || payslip.gross_amount,
+              payslip.bpjs_jht_employee + payslip.bpjs_jp_employee,
+              marked,
+              config()
+            )
+
+          warnings =
+            Enum.uniq(
+              fresh_warnings(payslip.warnings, tax_warnings) ++
+                if(payslip.pph21_override,
+                  do: ["masa terakhir berubah sesudah override PPh 21, periksa kembali"],
+                  else: []
+                )
+            )
+
+          pph_amount =
+            if payslip.pph21_override,
+              do: payslip.pph21_amount,
+              else: tax_attrs.pph21_calculated || 0
+
+          attrs =
+            tax_attrs
+            |> Map.merge(%{
+              pph21_amount: pph_amount,
+              pph21_override: payslip.pph21_override,
+              warnings: warnings,
+              incomplete:
+                tax_incomplete? or
+                  Enum.any?(warnings, &String.contains?(&1, "belum dikonfigurasi (OI-")),
+              net_amount: payslip.gross_amount - payslip.bpjs_employee_total - pph_amount
+            })
+
+          {:ok, updated} = payslip |> Payslip.changeset(attrs) |> Repo.update()
+
+          insert_correction!(
+            payslip.id,
+            :tax_final_period,
+            if(payslip.tax_final_period, do: 1, else: 0),
+            if(marked, do: 1, else: 0),
+            reason || "penanda masa pajak terakhir oleh HR",
+            user
+          )
+
+          updated
+        end)
+    end
   end
 
   defp parse_amount(attrs, field) do
@@ -475,9 +901,27 @@ defmodule Hris.Payroll do
     {bpjs, bpjs_warnings} = bpjs_breakdown(employee, salary, wage_base, run.period_end, cfg)
 
     gross = basic + allowance + meal + transport + daily_wage_amount + overtime_amount
-    warnings = overtime_warnings ++ bpjs_warnings
 
-    Map.merge(bpjs, %{
+    # Sprint 19 §5.1: bruto pajak memuat iuran perusahaan
+    # JKK/JKM/Kesehatan; JHT/JP perusahaan tidak.
+    tax_gross =
+      gross + bpjs.bpjs_jkk_employer + bpjs.bpjs_jkm_employer + bpjs.bpjs_kesehatan_employer
+
+    profile = get_tax_profile(employee.id, run.payday_date.year)
+
+    final_period? =
+      match?(%TaxProfile{tax_class: "pegawai_tetap"}, profile) and
+        run.payday_date.month == 12
+
+    current_contributions = bpjs.bpjs_jht_employee + bpjs.bpjs_jp_employee
+
+    {tax_attrs, tax_warnings, tax_incomplete?} =
+      compute_tax(run, employee, profile, tax_gross, current_contributions, final_period?, cfg)
+
+    warnings = overtime_warnings ++ bpjs_warnings ++ tax_warnings
+
+    bpjs
+    |> Map.merge(%{
       payroll_run_id: run.id,
       employee_id: employee.id,
       employee_status: employee.status,
@@ -491,11 +935,229 @@ defmodule Hris.Payroll do
       overtime_amount: overtime_amount,
       gross_amount: gross,
       bpjs_wage_base: wage_base,
-      pph21_amount: 0,
-      net_amount: gross - bpjs.bpjs_employee_total,
-      incomplete: overtime_warnings != [],
+      pph21_amount: tax_attrs.pph21_calculated || 0,
+      net_amount: gross - bpjs.bpjs_employee_total - (tax_attrs.pph21_calculated || 0),
+      incomplete: overtime_warnings != [] or tax_incomplete?,
       warnings: warnings
     })
+    |> Map.merge(tax_attrs)
+  end
+
+  # Mesin pajak satu slip: mengembalikan {attrs snapshot, warnings,
+  # incomplete?}. Profil kosong / klasifikasi harian di run bulanan
+  # = incomplete (publish terblokir), bukan ditebak nol.
+  defp compute_tax(run, employee, profile, tax_gross, current_contributions, final_period?, cfg)
+
+  defp compute_tax(_run, _employee, nil, tax_gross, _contributions, _final?, _cfg) do
+    {empty_tax_attrs(tax_gross),
+     [
+       "status PTKP belum diisi: profil pajak tahun ini belum lengkap, " <>
+         "PPh 21 belum dihitung dan run tidak bisa diterbitkan"
+     ], true}
+  end
+
+  defp compute_tax(
+         _run,
+         _employee,
+         %TaxProfile{tax_class: "tidak_tetap_harian"} = profile,
+         tax_gross,
+         _contributions,
+         _final?,
+         _cfg
+       ) do
+    attrs =
+      tax_gross
+      |> empty_tax_attrs()
+      |> Map.merge(%{
+        pph21_method: "ter_harian",
+        tax_ptkp_status: profile.ptkp_status,
+        tax_class: profile.tax_class
+      })
+
+    {attrs,
+     [
+       "klasifikasi pajak tidak tetap harian: pembayaran harian di luar run " <>
+         "bulanan belum didukung; ubah klasifikasi bila dibayar bulanan"
+     ], true}
+  end
+
+  defp compute_tax(run, employee, %TaxProfile{} = profile, tax_gross, contributions, final?, cfg) do
+    opts = [
+      npwp_status: profile.npwp_status,
+      surcharge_enabled: cfg.pph21_no_npwp_surcharge_enabled
+    ]
+
+    {result, extra_warnings} =
+      if profile.tax_class == "pegawai_tetap" and final? do
+        reconciliation_result(run, employee, profile, tax_gross, contributions, opts)
+      else
+        {Tax.monthly(tax_gross, profile.ptkp_status, opts), []}
+      end
+
+    attrs = %{
+      tax_gross_amount: tax_gross,
+      pph21_calculated: result.amount,
+      pph21_method: result.method,
+      ter_category: result.category,
+      ter_rate_bp: result.rate_bp,
+      pph21_override: false,
+      tax_final_period: profile.tax_class == "pegawai_tetap" and final?,
+      tax_ptkp_status: profile.ptkp_status,
+      tax_class: profile.tax_class,
+      tax_npwp_surcharge: result.surcharge_applied,
+      tax_annual_gross: Map.get(result, :annual_gross),
+      tax_position_cost: Map.get(result, :position_cost),
+      tax_employee_contributions: Map.get(result, :employee_contributions),
+      tax_zakat: Map.get(result, :zakat),
+      tax_ptkp_amount: Map.get(result, :ptkp_amount),
+      tax_pkp: Map.get(result, :pkp),
+      tax_annual_pph21: Map.get(result, :annual_tax),
+      tax_previously_withheld: Map.get(result, :previously_withheld),
+      tax_months_worked: Map.get(result, :months_worked),
+      tax_opening_included: TaxProfile.opening_recorded?(profile)
+    }
+
+    warnings =
+      npwp_warnings(profile, cfg) ++
+        extra_warnings ++
+        offboarding_final_period_warnings(run, employee, profile, final?)
+
+    {attrs, warnings, false}
+  end
+
+  defp empty_tax_attrs(tax_gross) do
+    %{
+      tax_gross_amount: tax_gross,
+      pph21_calculated: nil,
+      pph21_method: nil,
+      ter_category: nil,
+      ter_rate_bp: nil,
+      pph21_override: false,
+      tax_final_period: false,
+      tax_ptkp_status: nil,
+      tax_class: nil,
+      tax_npwp_surcharge: false,
+      tax_annual_gross: nil,
+      tax_position_cost: nil,
+      tax_employee_contributions: nil,
+      tax_zakat: nil,
+      tax_ptkp_amount: nil,
+      tax_pkp: nil,
+      tax_annual_pph21: nil,
+      tax_previously_withheld: nil,
+      tax_months_worked: nil,
+      tax_opening_included: false
+    }
+  end
+
+  # Peringatan pajak lama dibuang saat hitung ulang supaya tidak
+  # basi (mis. profil sudah diisi sesudah generate pertama).
+  @tax_warning_markers [
+    "status PTKP belum diisi",
+    "NPWP/NIK",
+    "offboarding efektif pada periode ini",
+    "akumulasi setahun memakai slip manual lama",
+    "klasifikasi pajak tidak tetap harian",
+    "komponen berubah sesudah override",
+    "masa terakhir berubah sesudah override"
+  ]
+
+  defp fresh_warnings(old_warnings, new_warnings) do
+    kept =
+      Enum.reject(old_warnings || [], fn warning ->
+        Enum.any?(@tax_warning_markers, &String.contains?(warning, &1))
+      end)
+
+    Enum.uniq(kept ++ new_warnings)
+  end
+
+  defp npwp_warnings(%TaxProfile{npwp_status: "belum_dicek"}, _cfg),
+    do: ["status NPWP/NIK belum dicek: PPh 21 dihitung normal, periksa sebelum terbit"]
+
+  defp npwp_warnings(%TaxProfile{npwp_status: "tidak_ada"}, cfg) do
+    if cfg.pph21_no_npwp_surcharge_enabled do
+      ["tanpa NPWP/NIK valid: tarif PPh 21 20% lebih tinggi diterapkan"]
+    else
+      [
+        "tanpa NPWP/NIK valid: tarif 20% lebih tinggi BELUM diterapkan " <>
+          "(flag mati, menunggu konfirmasi konsultan pajak)"
+      ]
+    end
+  end
+
+  defp npwp_warnings(_profile, _cfg), do: []
+
+  # Bulan berhenti: HR yang menandai masa terakhir (§5.3), sistem
+  # hanya mengingatkan bila offboarding efektif pada cut-off ini.
+  defp offboarding_final_period_warnings(run, employee, profile, final?) do
+    if profile.tax_class == "pegawai_tetap" and not final? and
+         Repo.exists?(
+           from o in Hris.Offboarding.EmployeeOffboarding,
+             where:
+               o.employee_id == ^employee.id and o.status != "dibatalkan" and
+                 o.effective_on >= ^run.period_start and o.effective_on <= ^run.period_end
+         ) do
+      [
+        "offboarding efektif pada periode ini: tandai masa pajak terakhir " <>
+          "bila ini slip terakhir karyawan (rekonsiliasi setahun)"
+      ]
+    else
+      []
+    end
+  end
+
+  # Akumulasi setahun dari slip terbit masa sebelumnya (masa pajak =
+  # bulan gajian) + saldo awal + masa ini. Slip manual lama dipakai
+  # apa adanya: bruto pajak didekati bruto + iuran perusahaan
+  # tersimpan, dinyatakan sebagai peringatan (§8/OI-51).
+  defp reconciliation_result(run, employee, profile, tax_gross, current_contributions, opts) do
+    prior =
+      Repo.all(
+        from p in Payslip,
+          join: r in Run,
+          on: r.id == p.payroll_run_id,
+          where:
+            p.employee_id == ^employee.id and r.status == "published" and
+              r.payday_date < ^run.payday_date and
+              fragment("EXTRACT(YEAR FROM ?)::int", r.payday_date) == ^run.payday_date.year,
+          order_by: [asc: r.payday_date]
+      )
+
+    prior_tax_gross =
+      Enum.sum(
+        Enum.map(prior, fn slip ->
+          slip.tax_gross_amount ||
+            slip.gross_amount + slip.bpjs_jkk_employer + slip.bpjs_jkm_employer +
+              slip.bpjs_kesehatan_employer
+        end)
+      )
+
+    prior_contributions =
+      Enum.sum(Enum.map(prior, &(&1.bpjs_jht_employee + &1.bpjs_jp_employee)))
+
+    result =
+      Tax.reconciliation(%{
+        annual_gross: profile.opening_gross + prior_tax_gross + tax_gross,
+        months_worked: profile.opening_months + length(prior) + 1,
+        employee_contributions:
+          profile.opening_employee_contributions + prior_contributions + current_contributions,
+        zakat: profile.opening_zakat + profile.annual_zakat,
+        ptkp_status: profile.ptkp_status,
+        previously_withheld: profile.opening_pph21 + Enum.sum(Enum.map(prior, & &1.pph21_amount)),
+        opts: opts
+      })
+
+    warnings =
+      if Enum.any?(prior, &(&1.pph21_method == "manual_lama")) do
+        [
+          "akumulasi setahun memakai slip manual lama apa adanya; bruto pajaknya " <>
+            "didekati dari bruto + iuran perusahaan tersimpan"
+        ]
+      else
+        []
+      end
+
+    {result, warnings}
   end
 
   defp attendance_days(employee_id, run) do

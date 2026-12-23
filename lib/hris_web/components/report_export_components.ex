@@ -76,7 +76,8 @@ defmodule HrisWeb.ReportExportComponents do
           end
       end
 
-    xlsx_label = if datasets == [], do: "XLSX (Excel)", else: "XLSX (Excel, 2 sheet)"
+    xlsx_label =
+      if datasets == [], do: "XLSX (Excel)", else: "XLSX (Excel, #{length(datasets)} sheet)"
 
     csv_links ++
       [

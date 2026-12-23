@@ -27,7 +27,7 @@ defmodule Hris.DocumentsTest do
 
   describe "permission baru (Sprint 13)" do
     test "24 permission, HR + System Admin bawaan dapat documents.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 35
+      assert length(Authorization.permission_keys()) == 36
       assert "documents.view" in Authorization.permission_keys()
       assert "documents.manage" in Authorization.permission_keys()
 

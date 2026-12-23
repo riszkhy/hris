@@ -3,9 +3,12 @@ defmodule HrisWeb.SlipGajiSayaLive do
   Slip Gaji Saya (FR-07/FR-08): hanya slip terbit milik karyawan
   yang login. Slip draf dan slip karyawan lain tidak pernah tampil.
   Rincian BPJS porsi karyawan vs perusahaan ditampilkan terpisah;
-  PPh 21 adalah isian manual HR (mesin TER belum dibangun).
+  rincian PPh 21 TER/rekonsiliasi (Sprint 19 FR-17) ditampilkan
+  dari snapshot slip.
   """
   use HrisWeb, :live_view
+
+  import HrisWeb.TaxComponents
 
   alias Hris.Payroll
   alias Hris.Scheduling
@@ -95,11 +98,17 @@ defmodule HrisWeb.SlipGajiSayaLive do
             <:item title="Lembur disetujui">{rp(@selected.overtime_amount)}</:item>
             <:item title="Total bruto">{rp(@selected.gross_amount)}</:item>
             <:item title="Potongan BPJS karyawan">{rp(@selected.bpjs_employee_total)}</:item>
-            <:item title="PPh 21 (isian manual HR)">{rp(@selected.pph21_amount)}</:item>
+            <:item :if={@selected.pph21_amount >= 0} title="PPh 21">
+              {rp(@selected.pph21_amount)}
+            </:item>
+            <:item :if={@selected.pph21_amount < 0} title="Pengembalian PPh 21">
+              {rp(-@selected.pph21_amount)}
+            </:item>
             <:item title="Gaji bersih">
               <span class="font-bold" id="payslip-net">{rp(@selected.net_amount)}</span>
             </:item>
           </.list>
+          <.payslip_tax_detail slip={@selected} id="pph21-detail" />
           <div id="bpjs-breakdown" class="text-sm space-y-1">
             <p class="font-semibold">Rincian BPJS</p>
             <p>

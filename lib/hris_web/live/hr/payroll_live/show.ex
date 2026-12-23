@@ -2,16 +2,20 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
   @moduledoc """
   Detail periode payroll (FR-07), izin payroll.view; generate/koreksi payroll.manage, terbit payroll.publish: generate ulang
   slip draf, daftar karyawan berkonfigurasi belum lengkap, koreksi
-  komponen + PPh 21 manual dengan audit, terbitkan run. Run terbit
-  immutable dan slipnya terlihat karyawan.
+  komponen + override PPh 21 beralasan dengan audit, terbitkan run.
+  Run terbit immutable dan slipnya terlihat karyawan. Sprint 19
+  FR-17: rincian pajak per slip, penanda masa pajak terakhir
+  (bulan berhenti), ekspor laporan PPh 21 + berkas siap converter.
   """
   use HrisWeb, :live_view
 
   import HrisWeb.ReportExportComponents
+  import HrisWeb.TaxComponents
 
   alias Hris.Employees
   alias Hris.Employees.Employee
   alias Hris.Payroll
+  alias Hris.Payroll.Payslip
   alias Hris.Payroll.Run
 
   @impl true
@@ -94,7 +98,7 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
          put_flash(
            socket,
            :error,
-           "Masih ada slip incomplete (tarif/kelipatan belum dikonfigurasi), belum bisa diterbitkan."
+           "Masih ada slip incomplete (tarif/kelipatan atau data pajak belum lengkap), belum bisa diterbitkan."
          )}
 
       {:error, :published} ->
@@ -128,7 +132,45 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
         {:noreply, put_flash(socket, :error, "Slip terbit tidak bisa dikoreksi.")}
 
       {:error, :negative_amount} ->
-        {:noreply, put_flash(socket, :error, "Nominal koreksi tidak boleh negatif.")}
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Nominal koreksi tidak boleh negatif (PPh 21 negatif hanya pengembalian rekonsiliasi masa terakhir)."
+         )}
+
+      {:error, :pph21_reason_required} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Override PPh 21 wajib alasan: isi alasan koreksi lalu simpan lagi."
+         )}
+
+      {:error, :unauthorized} ->
+        {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin mengelola payroll.")}
+    end
+  end
+
+  def handle_event("mark_tax_final", %{"marked" => marked}, socket) do
+    user = socket.assigns.current_scope.user
+
+    case Payroll.mark_tax_final_period(socket.assigns.selected, marked == "true", user) do
+      {:ok, _payslip} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Penanda masa pajak terakhir diperbarui, PPh 21 dihitung ulang.")
+         |> load(socket.assigns.run.id)}
+
+      {:error, :not_pegawai_tetap} ->
+        {:noreply, put_flash(socket, :error, "Masa terakhir hanya untuk pegawai tetap (pajak).")}
+
+      {:error, :december_final_period} ->
+        {:noreply,
+         put_flash(socket, :error, "Desember selalu masa pajak terakhir pegawai tetap.")}
+
+      {:error, :published} ->
+        {:noreply, put_flash(socket, :error, "Slip terbit tidak bisa diubah.")}
 
       {:error, :unauthorized} ->
         {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin mengelola payroll.")}
@@ -176,10 +218,24 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
       </.header>
 
       <p :if={@run.status == "draft"} class="text-sm opacity-70">
-        Generate ulang menghapus slip draf beserta koreksinya. Koreksi
-        komponen dan PPh 21 manual dilakukan sebelum diterbitkan
-        (jendela 21–25); setiap koreksi tercatat audit.
+        Generate ulang menghapus slip draf beserta koreksinya. PPh 21
+        dihitung otomatis (TER/rekonsiliasi); koreksi komponen
+        menghitung ulang pajaknya, override PPh 21 wajib alasan.
+        Koreksi dilakukan sebelum diterbitkan (jendela 21–25) dan
+        tercatat audit. Masa pajak = bulan gajian {fmt_date(@run.payday_date)}.
       </p>
+
+      <div
+        :if={Enum.any?(@run.payslips, &(&1.pph21_amount < 0))}
+        id="pph21-refund-reminder"
+        class="alert alert-info mt-3"
+      >
+        <p>
+          Ada pengembalian kelebihan potong PPh 21 pada masa ini: wajib
+          dikembalikan ke karyawan beserta bukti pemotongan paling lambat
+          akhir bulan berikutnya.
+        </p>
+      </div>
 
       <div
         :if={Hris.Authorization.can?(@current_scope.user, "reports.export_payroll")}
@@ -214,6 +270,19 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
           ]}
           pdf_note="PDF ringkasan saja; rincian komponen lengkap hanya di CSV/XLSX."
         />
+        <.report_export_button
+          id="unduh-laporan-pph21"
+          report="pph21"
+          params={%{"run_id" => @run.id, "department_id" => @export_department_id}}
+          datasets={[
+            {"rekap", "Rekap masa"},
+            {"bpmp", "BPMP (siap converter)"},
+            {"bpa1", "BPA1 (siap converter)"},
+            {"bp21", "BP21 (siap converter)"},
+            {"tahunan", "Rekap tahunan"}
+          ]}
+          pdf_note="PDF rekap masa ringkas; BPMP/BPA1/BP21 siap converter (kolom identitas dikosongkan, cocokkan template resmi Coretax) hanya CSV/XLSX."
+        />
       </div>
 
       <div :if={@missing != []} id="missing-config-list" class="alert alert-warning">
@@ -247,6 +316,8 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
               {Employee.status_label(payslip.employee_status)}
             </span>
             <span :if={payslip.incomplete} class="badge badge-error">Incomplete</span>
+            <span :if={payslip.pph21_override} class="badge badge-warning">Override PPh 21</span>
+            <span :if={payslip.tax_final_period} class="badge badge-outline">Masa terakhir</span>
           </p>
           <p :for={warning <- payslip.warnings} class="mt-1 text-sm text-error">{warning}</p>
           <dl class="mt-2 space-y-1 text-sm">
@@ -263,7 +334,9 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
               <dd>{rp(payslip.bpjs_employee_total)}</dd>
             </div>
             <div class="flex gap-2">
-              <dt class="text-base-content/60">PPh 21 (manual)</dt>
+              <dt class="text-base-content/60">
+                PPh 21 ({Payslip.pph21_method_label(payslip.pph21_method)})
+              </dt>
               <dd>{rp(payslip.pph21_amount)}</dd>
             </div>
             <div class="flex gap-2">
@@ -272,16 +345,12 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
             </div>
           </dl>
           <button
-            :if={
-              @run.status == "draft" &&
-                Hris.Authorization.can?(@current_scope.user, "payroll.manage")
-            }
             id={"select-payslip-mobile-#{payslip.id}"}
             phx-click="select_payslip"
             phx-value-id={payslip.id}
             class="btn btn-outline mt-3 min-h-11 w-full"
           >
-            Koreksi
+            Rincian &amp; Koreksi
           </button>
         </article>
         <p :if={@run.payslips == []} id="payslips-empty-mobile" class="text-sm">
@@ -294,7 +363,7 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
           <thead>
             <tr>
               <th>Karyawan</th><th>Hadir</th><th>Bruto</th><th>BPJS karyawan</th>
-              <th>PPh 21 (manual)</th><th>Bersih</th><th></th>
+              <th>PPh 21</th><th>Bersih</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -303,25 +372,28 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
                 {payslip.employee.name}
                 <span class="badge">{Employee.status_label(payslip.employee_status)}</span>
                 <span :if={payslip.incomplete} class="badge badge-error">Incomplete</span>
+                <span :if={payslip.pph21_override} class="badge badge-warning">Override</span>
+                <span :if={payslip.tax_final_period} class="badge badge-outline">Masa terakhir</span>
                 <p :for={warning <- payslip.warnings} class="text-sm text-error">{warning}</p>
               </td>
               <td>{payslip.attendance_days} hari</td>
               <td>{rp(payslip.gross_amount)}</td>
               <td>{rp(payslip.bpjs_employee_total)}</td>
-              <td>{rp(payslip.pph21_amount)}</td>
+              <td>
+                {rp(payslip.pph21_amount)}
+                <span class="block text-xs opacity-70">
+                  {Payslip.pph21_method_label(payslip.pph21_method)}
+                </span>
+              </td>
               <td class="font-semibold">{rp(payslip.net_amount)}</td>
               <td>
                 <button
-                  :if={
-                    @run.status == "draft" &&
-                      Hris.Authorization.can?(@current_scope.user, "payroll.manage")
-                  }
                   id={"select-payslip-#{payslip.id}"}
                   phx-click="select_payslip"
                   phx-value-id={payslip.id}
                   class="btn btn-sm"
                 >
-                  Koreksi
+                  Rincian
                 </button>
               </td>
             </tr>
@@ -330,6 +402,38 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div :if={@selected} id="selected-payslip-tax" class="card bg-base-200 p-4 mt-3 space-y-2">
+        <p class="font-semibold">Slip {@selected.employee.name}</p>
+        <.payslip_tax_detail slip={@selected} id="hr-pph21-detail" />
+        <div
+          :if={
+            @run.status == "draft" &&
+              Hris.Authorization.can?(@current_scope.user, "payroll.manage") &&
+              @selected.tax_class == "pegawai_tetap"
+          }
+          class="flex flex-wrap gap-2"
+        >
+          <button
+            :if={not @selected.tax_final_period}
+            id="mark-tax-final"
+            phx-click="mark_tax_final"
+            phx-value-marked="true"
+            class="btn btn-outline min-h-11"
+          >
+            Tandai Masa Pajak Terakhir (Bulan Berhenti)
+          </button>
+          <button
+            :if={@selected.tax_final_period && @run.payday_date.month != 12}
+            id="unmark-tax-final"
+            phx-click="mark_tax_final"
+            phx-value-marked="false"
+            class="btn btn-outline min-h-11"
+          >
+            Lepas Penanda Masa Terakhir
+          </button>
+        </div>
       </div>
 
       <div
@@ -345,7 +449,9 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
           BPJS porsi perusahaan {rp(@selected.bpjs_employer_total)} tidak
           mengurangi gaji bersih. Koreksi komponen upah tidak menghitung
           ulang BPJS — koreksi potongan BPJS karyawan secara eksplisit
-          bila perlu.
+          bila perlu — tetapi menghitung ulang PPh 21 mesin (override
+          dipertahankan + peringatan). Mengubah PPh 21 = override,
+          alasan wajib.
         </p>
         <.form
           for={@correction_form}
@@ -393,10 +499,13 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
           <.input
             field={@correction_form[:pph21_amount]}
             type="number"
-            label="PPh 21 manual/TBD (Rp)"
-            min="0"
+            label="PPh 21 final (Rp) — ubah = override"
           />
-          <.input field={@correction_form[:reason]} type="text" label="Alasan koreksi (opsional)" />
+          <.input
+            field={@correction_form[:reason]}
+            type="text"
+            label="Alasan koreksi (wajib bila override PPh 21)"
+          />
           <.button>Simpan Koreksi</.button>
         </.form>
 

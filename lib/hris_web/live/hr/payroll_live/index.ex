@@ -2,7 +2,9 @@ defmodule HrisWeb.Hr.PayrollLive.Index do
   @moduledoc """
   Daftar periode payroll + buat run baru (FR-07), izin payroll.view; buat run payroll.manage, konfigurasi salary_config.manage.
   Status konfigurasi tarif ditampilkan eksplisit: yang belum
-  dikonfigurasi (OI-06/OI-09) tidak disembunyikan.
+  dikonfigurasi (OI-06/OI-09) tidak disembunyikan. Sprint 19
+  FR-17: panel kelengkapan data pajak tahun berjalan (gate
+  payroll.tax) + status flag tarif x120% tanpa NPWP.
   """
   use HrisWeb, :live_view
 
@@ -22,7 +24,18 @@ defmodule HrisWeb.Hr.PayrollLive.Index do
      |> load()}
   end
 
-  defp load(socket), do: assign(socket, :runs, Payroll.list_runs())
+  defp load(socket) do
+    user = socket.assigns.current_scope.user
+    today = Attendance.jakarta_today()
+
+    socket
+    |> assign(:runs, Payroll.list_runs())
+    |> assign(:can_tax, Payroll.can_tax?(user))
+    |> assign(
+      :tax_completeness,
+      if(Payroll.can_tax?(user), do: Payroll.tax_completeness(today.year))
+    )
+  end
 
   @impl true
   def handle_event("create_run", %{"run" => %{"year" => year, "month" => month}}, socket) do
@@ -83,8 +96,48 @@ defmodule HrisWeb.Hr.PayrollLive.Index do
         <p>Kelipatan lembur libur (OI-06): {config_label(@config.overtime_holiday_multiplier)}</p>
         <p class="text-sm opacity-70">
           Yang belum dikonfigurasi membuat baris lembur terkait ditandai
-          incomplete dan run tidak bisa diterbitkan. PPh 21 diisi manual
-          oleh HR per slip (mesin TER belum dibangun).
+          incomplete dan run tidak bisa diterbitkan.
+        </p>
+        <p id="pph21-status">
+          PPh 21 otomatis TER (PP 58/2023): masa pajak = bulan gajian,
+          Desember/bulan berhenti rekonsiliasi setahun. Tarif 20% lebih
+          tinggi tanpa NPWP/NIK valid: {if @config.pph21_no_npwp_surcharge_enabled,
+            do: "AKTIF",
+            else: "mati (menunggu konfirmasi konsultan pajak), slip hanya memberi peringatan"}.
+        </p>
+      </div>
+
+      <div
+        :if={@can_tax && @tax_completeness}
+        id="tax-completeness-panel"
+        class="card bg-base-200 p-4 space-y-2"
+      >
+        <p class="font-semibold">
+          Kelengkapan data pajak {@tax_completeness.tax_year}
+        </p>
+        <p :if={@tax_completeness.missing_profile == []} class="text-sm">
+          Semua karyawan aktif sudah punya profil pajak (PTKP + klasifikasi).
+        </p>
+        <div :if={@tax_completeness.missing_profile != []} id="tax-missing-profile">
+          <p class="text-sm font-medium text-error">
+            Belum ada profil pajak — slip incomplete, run tidak bisa diterbitkan:
+          </p>
+          <ul class="list-disc ps-5 text-sm">
+            <li :for={employee <- @tax_completeness.missing_profile}>
+              <.link navigate={~p"/hr/karyawan/#{employee.id}"} class="link">
+                {employee.name}
+              </.link>
+            </li>
+          </ul>
+        </div>
+        <p :if={@tax_completeness.npwp_unchecked != []} id="tax-npwp-unchecked" class="text-sm">
+          NPWP/NIK belum dicek: {Enum.map_join(@tax_completeness.npwp_unchecked, ", ", & &1.name)}
+        </p>
+        <p :if={@tax_completeness.npwp_missing != []} id="tax-npwp-missing" class="text-sm">
+          Tanpa NPWP/NIK valid: {Enum.map_join(@tax_completeness.npwp_missing, ", ", & &1.name)}
+        </p>
+        <p class="text-sm opacity-70">
+          Isi/ubah data pajak di halaman karyawan (bagian Data Pajak).
         </p>
       </div>
 

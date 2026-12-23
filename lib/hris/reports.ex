@@ -40,7 +40,7 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding)
+  @report_keys ~w(absensi lembur cuti payroll pph21 karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
@@ -48,6 +48,13 @@ defmodule Hris.Reports do
     "lembur" => %{"pengajuan" => "lembur", "ringkasan" => "lembur_ringkasan"},
     "cuti" => %{"pengajuan" => "cuti", "saldo" => "cuti_saldo"},
     "payroll" => %{"slip" => "payroll", "belum_ada_slip" => "payroll_belum_ada_slip"},
+    "pph21" => %{
+      "rekap" => "pph21",
+      "bpmp" => "pph21_bpmp",
+      "bpa1" => "pph21_bpa1",
+      "bp21" => "pph21_bp21",
+      "tahunan" => "pph21_tahunan"
+    },
     "appraisal" => %{"hasil" => "appraisal", "distribusi" => "appraisal_distribusi"},
     "pelatihan" => %{
       "sesi" => "pelatihan_sesi",
@@ -69,6 +76,7 @@ defmodule Hris.Reports do
     "lembur" => "Laporan Lembur",
     "cuti" => "Laporan Cuti",
     "payroll" => "Laporan Payroll",
+    "pph21" => "Laporan PPh 21 (TER)",
     "karyawan" => "Laporan Data Karyawan",
     "harian21" => "Laporan Pemantauan Harian 21 Hari",
     "rekrutmen" => "Laporan Rekrutmen",
@@ -83,6 +91,7 @@ defmodule Hris.Reports do
     "lembur" => :landscape,
     "cuti" => :landscape,
     "payroll" => :landscape,
+    "pph21" => :landscape,
     "karyawan" => :portrait,
     "harian21" => :portrait,
     "rekrutmen" => :landscape,
@@ -97,6 +106,7 @@ defmodule Hris.Reports do
     "lembur" => "/hr/lembur",
     "cuti" => "/hr/cuti",
     "payroll" => "/hr/penggajian",
+    "pph21" => "/hr/penggajian",
     "karyawan" => "/hr/karyawan",
     "harian21" => "/hr/harian-21",
     "rekrutmen" => "/hr/rekrutmen",
@@ -115,6 +125,9 @@ defmodule Hris.Reports do
 
   @doc "Permission yang dituntut laporan ini (payroll terpisah, memuat gaji)."
   def permission_for("payroll"), do: "reports.export_payroll"
+  # PPh 21 (Sprint 19 FR-17): nominal pajak setara payroll,
+  # permission yang sama, bukan reports.export biasa.
+  def permission_for("pph21"), do: "reports.export_payroll"
   # Appraisal memuat nilai: permission export tersendiri setara
   # payroll, tidak cukup reports.export biasa (Sprint 15 §11.2).
   def permission_for("appraisal"), do: "reports.export_appraisal"
@@ -253,6 +266,12 @@ defmodule Hris.Reports do
     {:ok, Enum.filter(datasets, &(&1.key == "offboarding"))}
   end
 
+  # PDF PPh 21 hanya rekap per masa ringkas; berkas siap converter
+  # BPMP/BPA1/BP21 + rekap tahunan hanya CSV/XLSX (Sprint 19 §7).
+  defp select_datasets("pph21", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key == "pph21"))}
+  end
+
   defp select_datasets(_report, _format, _dataset_param, datasets), do: {:ok, datasets}
 
   defp check_row_limit(datasets) do
@@ -314,6 +333,7 @@ defmodule Hris.Reports do
   defp build_datasets("lembur", params), do: build_lembur(params)
   defp build_datasets("cuti", params), do: build_cuti(params)
   defp build_datasets("payroll", params), do: build_payroll(params)
+  defp build_datasets("pph21", params), do: build_pph21(params)
   defp build_datasets("karyawan", params), do: build_karyawan(params)
   defp build_datasets("harian21", params), do: build_harian21(params)
   defp build_datasets("rekrutmen", params), do: build_rekrutmen(params)
@@ -763,6 +783,300 @@ defmodule Hris.Reports do
            "Status run: #{Run.status_label(run.status)}. PDF ringkasan; rincian komponen hanya di CSV/XLSX."
        }}
     end
+  end
+
+  # Laporan PPh 21 per masa pajak (Sprint 19 FR-17 §7): rekap masa
+  # dari run terpilih + tiga berkas XLSX siap converter Coretax
+  # (BPMP masa pegawai tetap, BPA1 masa terakhir pegawai tetap,
+  # BP21 pegawai tidak tetap) + rekap tahunan per karyawan.
+  # Kolom identitas (NPWP/NIK) dikosongkan untuk dilengkapi HR dari
+  # data perusahaan — nomor penuh memang tidak disimpan (§4.3).
+  # Nama kolom di sini generik dan BELUM diverifikasi persis
+  # terhadap template converter resmi DJP; HR wajib mencocokkan
+  # template resmi sebelum unggah ke Coretax.
+  @converter_note "Siap converter secara isi; kolom identitas (NPWP/NIK) dikosongkan " <>
+                    "untuk dilengkapi HR dari data perusahaan. Nama kolom belum " <>
+                    "diverifikasi persis template converter resmi DJP — cocokkan " <>
+                    "template resmi Coretax sebelum unggah."
+
+  defp build_pph21(params) do
+    with {:ok, run} <- parse_run(params["run_id"]),
+         {:ok, department_id} <- parse_department(params["department_id"]) do
+      slips = pph21_slips(run, department_id)
+      masa = run.payday_date.month
+      tahun = run.payday_date.year
+
+      rekap_rows = Enum.map(slips, &pph21_rekap_row(&1, masa, tahun))
+
+      rekap = %Dataset{
+        key: "pph21",
+        sheet_name: "Rekap Masa",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Departemen", :text, 20},
+            {"Masa Pajak", :integer, 11},
+            {"Tahun Pajak", :integer, 12},
+            {"Status PTKP", :text, 12},
+            {"Kategori TER", :text, 13},
+            {"Klasifikasi Pajak", :text, 24},
+            {"Metode", :text, 26},
+            {"Bruto Pajak", :money, 16},
+            {"Tarif TER", :text, 11},
+            {"PPh 21 Dipotong", :money, 17},
+            {"Pengembalian PPh 21", :money, 19},
+            {"Hasil Mesin", :money, 15},
+            {"Override Manual", :text, 15},
+            {"Masa Terakhir", :text, 14}
+          ]),
+        pdf_columns: [0, 1, 3, 5, 6, 8, 9, 11, 12],
+        rows: rekap_rows,
+        total_row: pph21_total_row(rekap_rows, [9, 11, 12, 13])
+      }
+
+      bpmp =
+        converter_dataset(
+          "pph21_bpmp",
+          "BPMP",
+          Enum.filter(slips, &(&1.tax_class == "pegawai_tetap" and not &1.tax_final_period)),
+          masa,
+          tahun
+        )
+
+      bpa1 =
+        converter_dataset(
+          "pph21_bpa1",
+          "BPA1",
+          Enum.filter(slips, &(&1.tax_class == "pegawai_tetap" and &1.tax_final_period)),
+          masa,
+          tahun
+        )
+
+      bp21 =
+        converter_dataset(
+          "pph21_bp21",
+          "BP21",
+          Enum.filter(slips, &(&1.tax_class in ["tidak_tetap_bulanan", "tidak_tetap_harian"])),
+          masa,
+          tahun
+        )
+
+      tahunan = pph21_annual_dataset(run, department_id)
+
+      {:ok,
+       %{
+         datasets: [rekap, bpmp, bpa1, bp21, tahunan],
+         filters:
+           compact_filters(%{
+             "run_id" => run.id,
+             "department_id" => department_id,
+             "run_status" => run.status,
+             "masa_pajak" => masa,
+             "tahun_pajak" => tahun
+           }),
+         file_filter: "masa-#{masa}-#{tahun}",
+         filter_summary:
+           "Masa pajak #{masa}/#{tahun} (gajian #{format_date_id(run.payday_date)}), " <>
+             "status #{Run.status_label(run.status)}",
+         note:
+           "Total dipotong dikurangi pengembalian untuk dicocokkan dengan setoran masa. " <>
+             @converter_note
+       }}
+    end
+  end
+
+  defp pph21_slips(run, department_id) do
+    Payslip
+    |> where([p], p.payroll_run_id == ^run.id)
+    |> join(:inner, [p], e in assoc(p, :employee))
+    |> filter_employee_department(department_id)
+    |> order_by([_p, e], asc: e.name)
+    |> preload(employee: [:department])
+    |> Repo.all()
+  end
+
+  defp pph21_rekap_row(slip, masa, tahun) do
+    [
+      slip.employee.employee_code,
+      slip.employee.name,
+      department_name(slip.employee),
+      masa,
+      tahun,
+      slip.tax_ptkp_status && Payroll.Tax.ptkp_label(slip.tax_ptkp_status),
+      slip.ter_category,
+      slip.tax_class && Payroll.Tax.tax_class_label(slip.tax_class),
+      Payslip.pph21_method_label(slip.pph21_method),
+      slip.tax_gross_amount,
+      slip.ter_rate_bp && Payroll.Tax.format_rate_bp(slip.ter_rate_bp),
+      max(slip.pph21_amount, 0),
+      max(-slip.pph21_amount, 0),
+      slip.pph21_calculated,
+      yes_no(slip.pph21_override),
+      yes_no(slip.tax_final_period)
+    ]
+  end
+
+  defp converter_dataset(key, sheet_name, slips, masa, tahun) do
+    rows =
+      Enum.map(slips, fn slip ->
+        [
+          # Identitas dikosongkan: dilengkapi HR dari data
+          # perusahaan pada converter resmi (§4.3/§7).
+          nil,
+          slip.employee.name,
+          masa,
+          tahun,
+          slip.tax_ptkp_status && Payroll.Tax.ptkp_label(slip.tax_ptkp_status),
+          slip.ter_category,
+          Payslip.pph21_method_label(slip.pph21_method),
+          slip.tax_gross_amount,
+          slip.ter_rate_bp && Payroll.Tax.format_rate_bp(slip.ter_rate_bp),
+          max(slip.pph21_amount, 0),
+          max(-slip.pph21_amount, 0),
+          slip.tax_annual_gross,
+          slip.tax_position_cost,
+          slip.tax_employee_contributions,
+          slip.tax_zakat,
+          slip.tax_ptkp_amount,
+          slip.tax_pkp,
+          slip.tax_annual_pph21,
+          slip.tax_previously_withheld
+        ]
+      end)
+
+    %Dataset{
+      key: key,
+      sheet_name: sheet_name,
+      note: @converter_note,
+      columns:
+        Dataset.columns([
+          {"NPWP/NIK (dilengkapi HR)", :text, 24},
+          {"Nama", :text, 26},
+          {"Masa Pajak", :integer, 11},
+          {"Tahun Pajak", :integer, 12},
+          {"Status PTKP", :text, 12},
+          {"Kategori TER", :text, 13},
+          {"Metode", :text, 26},
+          {"Bruto Pajak Masa Ini", :money, 20},
+          {"Tarif TER", :text, 11},
+          {"PPh 21 Dipotong", :money, 17},
+          {"Pengembalian PPh 21", :money, 19},
+          {"Bruto Setahun", :money, 16},
+          {"Biaya Jabatan", :money, 15},
+          {"Iuran JHT/JP Karyawan", :money, 21},
+          {"Zakat", :money, 14},
+          {"PTKP", :money, 15},
+          {"PKP", :money, 15},
+          {"PPh 21 Setahun", :money, 16},
+          {"Sudah Dipotong Sebelumnya", :money, 25}
+        ]),
+      rows: rows,
+      total_row: pph21_total_row(rows, [7, 9, 10])
+    }
+  end
+
+  # Rekap tahunan per karyawan dari slip terbit tahun masa ini
+  # (untuk diperiksa sebelum BPA1 dibuat di Coretax, §7).
+  defp pph21_annual_dataset(run, department_id) do
+    tahun = run.payday_date.year
+
+    slips =
+      Payslip
+      |> join(:inner, [p], r in assoc(p, :payroll_run))
+      |> join(:inner, [p, _r], e in assoc(p, :employee))
+      |> where(
+        [_p, r, _e],
+        r.status == "published" and
+          fragment("EXTRACT(YEAR FROM ?)::int", r.payday_date) == ^tahun
+      )
+      |> filter_employee_department_annual(department_id)
+      |> order_by([_p, r, e], asc: e.name, asc: r.payday_date)
+      |> preload(employee: [:department], payroll_run: [])
+      |> Repo.all()
+
+    rows =
+      slips
+      |> Enum.group_by(& &1.employee_id)
+      |> Enum.map(fn {_employee_id, employee_slips} ->
+        slip = List.first(employee_slips)
+        final = Enum.find(employee_slips, & &1.tax_final_period)
+
+        [
+          slip.employee.employee_code,
+          slip.employee.name,
+          department_name(slip.employee),
+          tahun,
+          slip.tax_ptkp_status && Payroll.Tax.ptkp_label(slip.tax_ptkp_status),
+          length(employee_slips),
+          Enum.sum(Enum.map(employee_slips, &(&1.tax_gross_amount || 0))),
+          final && final.tax_position_cost,
+          final && final.tax_employee_contributions,
+          final && final.tax_zakat,
+          final && final.tax_ptkp_amount,
+          final && final.tax_pkp,
+          final && final.tax_annual_pph21,
+          # Total dipotong termasuk saldo awal masa sebelumnya
+          # (snapshot masa terakhir), supaya selisih vs setahun
+          # nol bila tidak ada override.
+          if(final,
+            do: final.tax_previously_withheld + final.pph21_amount,
+            else: Enum.sum(Enum.map(employee_slips, & &1.pph21_amount))
+          ),
+          if(final,
+            do:
+              final.tax_annual_pph21 -
+                (final.tax_previously_withheld + final.pph21_amount)
+          )
+        ]
+      end)
+      |> Enum.sort_by(&Enum.at(&1, 1))
+
+    %Dataset{
+      key: "pph21_tahunan",
+      sheet_name: "Rekap Tahunan",
+      columns:
+        Dataset.columns([
+          {"Kode Karyawan", :text, 14},
+          {"Nama", :text, 26},
+          {"Departemen", :text, 20},
+          {"Tahun Pajak", :integer, 12},
+          {"Status PTKP", :text, 12},
+          {"Jumlah Masa Terbit", :integer, 18},
+          {"Bruto Pajak Setahun (slip terbit)", :money, 30},
+          {"Biaya Jabatan", :money, 15},
+          {"Iuran JHT/JP Karyawan", :money, 21},
+          {"Zakat", :money, 14},
+          {"PTKP", :money, 15},
+          {"PKP", :money, 15},
+          {"PPh 21 Setahun", :money, 16},
+          {"Total Dipotong (bersih pengembalian)", :money, 34},
+          {"Selisih vs Setahun", :money, 19}
+        ]),
+      rows: rows,
+      total_row: pph21_total_row(rows, [6, 12, 13])
+    }
+  end
+
+  defp filter_employee_department_annual(query, nil), do: query
+
+  defp filter_employee_department_annual(query, department_id),
+    do: where(query, [_p, _r, e], e.department_id == ^department_id)
+
+  defp pph21_total_row([], _numeric_indexes), do: nil
+
+  defp pph21_total_row(rows, numeric_indexes) do
+    width = rows |> List.first() |> length()
+
+    Enum.map(0..(width - 1), fn
+      1 ->
+        "TOTAL"
+
+      index ->
+        if index in numeric_indexes do
+          Enum.sum(Enum.map(rows, &(Enum.at(&1, index) || 0)))
+        end
+    end)
   end
 
   defp filter_employee_department(query, nil), do: query
