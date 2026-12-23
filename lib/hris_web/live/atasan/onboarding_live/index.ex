@@ -66,11 +66,11 @@ defmodule HrisWeb.Atasan.OnboardingLive.Index do
       <section
         :for={entry <- @entries}
         id={"onboarding-bawahan-#{entry.onboarding.id}"}
-        class="space-y-2"
+        class="space-y-3"
       >
-        <div class="rounded-box bg-base-200/60 p-4">
+        <div class="rounded-box bg-base-200/60 p-4 sm:p-5">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2">
-            <h2 class="font-semibold">
+            <h2 class="min-w-0 text-lg font-semibold tracking-tight break-words">
               <.link navigate={~p"/hr/onboarding/#{entry.onboarding.id}"} class="hover:underline">
                 {entry.onboarding.snapshot_name}
               </.link>

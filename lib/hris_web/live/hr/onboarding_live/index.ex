@@ -59,7 +59,14 @@ defmodule HrisWeb.Hr.OnboardingLive.Index do
         search: filters["search"]
       )
 
-    assign(socket, :entries, entries)
+    socket
+    |> assign(:entries, entries)
+    |> assign(:summary, %{
+      total: length(entries),
+      running: Enum.count(entries, &(&1.onboarding.status == "berjalan")),
+      overdue: Enum.count(entries, &(&1.overdue_count > 0)),
+      done: Enum.count(entries, &(&1.onboarding.status == "selesai"))
+    })
   end
 
   defp parse_id(value) do
@@ -126,20 +133,47 @@ defmodule HrisWeb.Hr.OnboardingLive.Index do
         </:actions>
       </.header>
 
-      <div class="flex flex-wrap gap-2">
+      <div :if={@can_manage} class="flex flex-wrap gap-2">
         <.link
-          :if={@can_manage}
           navigate={~p"/hr/onboarding/template"}
           id="onboarding-template-link"
-          class="btn btn-outline min-h-11"
+          class="btn btn-outline min-h-11 w-full sm:w-auto"
         >
           <.icon name="hero-clipboard-document-list" class="size-5" /> Template Checklist
         </.link>
       </div>
 
-      <section :if={@can_manage} id="onboarding-start" class="rounded-box bg-base-200/60 p-4">
-        <h2 class="pb-1 font-semibold">Mulai Onboarding Manual</h2>
-        <p class="pb-3 text-sm text-base-content/70">
+      <section
+        id="onboarding-summary"
+        aria-label="Ringkasan onboarding yang tampil"
+        class="grid grid-cols-2 gap-3 lg:grid-cols-4"
+      >
+        <div class="rounded-box bg-base-200/60 p-4">
+          <p class="text-sm text-base-content/70">Berjalan</p>
+          <p class="pt-1 text-2xl font-bold text-primary tabular-nums">{@summary.running}</p>
+        </div>
+        <div class="rounded-box bg-base-200/60 p-4">
+          <p class="text-sm text-base-content/70">Ada lewat tenggat</p>
+          <p class={[
+            "pt-1 text-2xl font-bold tabular-nums",
+            if(@summary.overdue > 0, do: "text-error", else: "text-primary")
+          ]}>
+            {@summary.overdue}
+          </p>
+        </div>
+        <div class="rounded-box bg-base-200/60 p-4">
+          <p class="text-sm text-base-content/70">Selesai</p>
+          <p class="pt-1 text-2xl font-bold text-primary tabular-nums">{@summary.done}</p>
+        </div>
+        <div class="rounded-box bg-base-200/60 p-4">
+          <p class="text-sm text-base-content/70">Total tampil</p>
+          <p class="pt-1 text-2xl font-bold text-primary tabular-nums">{@summary.total}</p>
+        </div>
+      </section>
+
+      <section :if={@can_manage} id="onboarding-start" class="rounded-box bg-base-200/60 p-4 sm:p-5">
+        <h2 class="pb-1 text-lg font-semibold tracking-tight">Mulai Onboarding Manual</h2>
+        <p class="pb-3 text-sm leading-relaxed text-base-content/70">
           Untuk karyawan yang dibuat manual, hasil impor, transfer departemen, atau
           susulan. Konversi rekrutmen memulai onboarding otomatis.
         </p>
@@ -147,7 +181,7 @@ defmodule HrisWeb.Hr.OnboardingLive.Index do
           for={@start_form}
           id="onboarding-start-form"
           phx-submit="start"
-          class="grid gap-3 sm:grid-cols-3"
+          class="grid items-end gap-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto]"
         >
           <.input
             field={@start_form[:employee_id]}
@@ -160,18 +194,30 @@ defmodule HrisWeb.Hr.OnboardingLive.Index do
           <.input
             field={@start_form[:start_on]}
             type="date"
-            label="Tanggal mulai kerja (kosong = tanggal masuk)"
+            label="Tanggal mulai kerja"
           />
           <div class="flex items-end">
-            <button type="submit" id="onboarding-start-submit" class="btn btn-primary min-h-11">
+            <button
+              type="submit"
+              id="onboarding-start-submit"
+              class="btn btn-primary min-h-11 w-full md:w-auto"
+            >
               Mulai Onboarding
             </button>
           </div>
+          <p class="text-xs text-base-content/60 md:col-span-3">
+            Tanggal mulai kosong berarti memakai tanggal masuk karyawan.
+          </p>
         </.form>
       </section>
 
-      <section class="rounded-box bg-base-200/60 p-4">
-        <h2 class="pb-3 font-semibold">Daftar Onboarding</h2>
+      <section class="rounded-box bg-base-200/60 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3">
+          <h2 class="text-lg font-semibold tracking-tight">Daftar Onboarding</h2>
+          <span class="badge badge-ghost whitespace-nowrap tabular-nums">
+            {@summary.total} tampil
+          </span>
+        </div>
 
         <.form
           for={to_form(@filters, as: :filters)}
@@ -179,12 +225,14 @@ defmodule HrisWeb.Hr.OnboardingLive.Index do
           phx-change="filter"
           class="grid gap-3 pb-4 sm:grid-cols-2 lg:grid-cols-4"
         >
-          <.input
-            name="filters[search]"
-            value={@filters["search"]}
-            label="Cari nama"
-            phx-debounce="300"
-          />
+          <div class="lg:col-span-2">
+            <.input
+              name="filters[search]"
+              value={@filters["search"]}
+              label="Cari nama"
+              phx-debounce="300"
+            />
+          </div>
           <.input
             name="filters[status]"
             value={@filters["status"]}
@@ -234,29 +282,39 @@ defmodule HrisWeb.Hr.OnboardingLive.Index do
           />
         </.form>
 
-        <p :if={@entries == []} id="onboarding-empty" class="text-sm">
-          Belum ada onboarding yang cocok. Onboarding dimulai otomatis saat konversi
-          rekrutmen, atau manual lewat formulir di atas.
-        </p>
+        <div
+          :if={@entries == []}
+          id="onboarding-empty"
+          class="rounded-box bg-base-100 px-4 py-8 text-center ring-1 ring-dashed ring-base-300"
+        >
+          <.icon
+            name="hero-clipboard-document-check"
+            class="mx-auto size-10 text-base-content/40"
+          />
+          <p class="mx-auto max-w-md pt-2 text-sm leading-relaxed text-base-content/70">
+            Belum ada onboarding yang cocok. Onboarding dimulai otomatis saat konversi
+            rekrutmen, atau manual lewat formulir di atas.
+          </p>
+        </div>
 
-        <ul class="space-y-2">
+        <ul class="space-y-3">
           <li :for={entry <- @entries}>
             <.link
               navigate={~p"/hr/onboarding/#{entry.onboarding.id}"}
               id={"onboarding-#{entry.onboarding.id}"}
-              class="block rounded-box bg-base-100 p-3 ring-1 ring-base-300/60 hover:ring-primary/40"
+              class="block rounded-box bg-base-100 p-4 ring-1 ring-base-300/60 transition hover:shadow-sm hover:ring-primary/40 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
             >
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-semibold">{entry.onboarding.snapshot_name}</span>
+              <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                <span class="min-w-0 font-semibold break-words">{entry.onboarding.snapshot_name}</span>
                 <.onboarding_status_badge status={entry.onboarding.status} />
               </div>
-              <p class="text-sm opacity-80">
+              <p class="pt-1 text-sm leading-relaxed text-base-content/70 break-words">
                 {entry.onboarding.snapshot_department || "Tanpa departemen"} · {entry.onboarding.snapshot_position ||
                   "Tanpa jabatan"} · mulai {Onboarding.format_date(entry.onboarding.start_on)} · {EmployeeOnboarding.source_label(
                   entry.onboarding.source
                 )}
               </p>
-              <div class="pt-2">
+              <div class="pt-3">
                 <.progress_bar entry={entry} />
               </div>
             </.link>

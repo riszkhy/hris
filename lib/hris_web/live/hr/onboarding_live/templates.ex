@@ -202,7 +202,7 @@ defmodule HrisWeb.Hr.OnboardingLive.Templates do
         boot (bootstrap); hubungi System Admin bila pesan ini menetap.
       </p>
 
-      <section :if={@template} class="rounded-box bg-base-200/60 p-4">
+      <section :if={@template} class="rounded-box bg-base-200/60 p-4 sm:p-5">
         <.form
           for={@template_form}
           id="onboarding-template-form"
@@ -225,34 +225,41 @@ defmodule HrisWeb.Hr.OnboardingLive.Templates do
             />
           </div>
           <div>
-            <button type="submit" class="btn btn-primary min-h-11">Simpan Template</button>
+            <button type="submit" class="btn btn-primary min-h-11 w-full sm:w-auto">Simpan Template</button>
           </div>
         </.form>
       </section>
 
-      <section :if={@template} class="space-y-2">
-        <h2 class="font-semibold">Tugas Template ({length(@template.tasks)})</h2>
+      <section :if={@template} class="space-y-3">
+        <h2 class="text-lg font-semibold tracking-tight">
+          Tugas Template ({length(@template.tasks)})
+        </h2>
         <article
           :for={task <- @template.tasks}
           id={"onboarding-template-task-#{task.id}"}
-          class="rounded-box bg-base-100 p-3 ring-1 ring-base-300/60"
+          class="rounded-box bg-base-100 p-4 ring-1 ring-base-300/60"
         >
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h3 class="font-medium">
+          <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+            <div class="min-w-0 flex-1">
+              <h3 class="font-semibold leading-snug break-words">
                 {task.sort_order}. {task.title}
-                <span :if={!task.active} class="badge badge-ghost badge-sm">Nonaktif</span>
+                <span :if={!task.active} class="badge badge-ghost badge-sm whitespace-nowrap">Nonaktif</span>
               </h3>
-              <p class="text-sm text-base-content/70">
+              <p class="pt-1 text-sm leading-relaxed text-base-content/70 break-words">
                 {TemplateTask.assignee_kind_label(task.assignee_kind)}
                 <span :if={task.assignee_label}>({task.assignee_label})</span>
                 · tenggat {offset_label(task.due_offset_days)} · {TemplateTask.kind_label(task.kind)} · {statuses_label(
                   task.applies_to_statuses
                 )}
               </p>
-              <p :if={task.description} class="text-sm text-base-content/60">{task.description}</p>
+              <p
+                :if={task.description}
+                class="pt-1 text-sm leading-relaxed text-base-content/60 break-words"
+              >
+                {task.description}
+              </p>
             </div>
-            <div class="flex flex-wrap gap-1">
+            <div class="flex shrink-0 flex-wrap gap-1">
               <button
                 type="button"
                 phx-click="edit_task"
@@ -283,8 +290,8 @@ defmodule HrisWeb.Hr.OnboardingLive.Templates do
         </article>
       </section>
 
-      <section :if={@template} class="rounded-box bg-base-200/60 p-4">
-        <h2 class="pb-3 font-semibold">
+      <section :if={@template} class="rounded-box bg-base-200/60 p-4 sm:p-5">
+        <h2 class="pb-3 text-lg font-semibold tracking-tight">
           {if @editing, do: "Ubah Tugas Template", else: "Tambah Tugas Template"}
         </h2>
         <.form
@@ -306,7 +313,8 @@ defmodule HrisWeb.Hr.OnboardingLive.Templates do
           <.input
             field={@task_form[:assignee_label]}
             type="text"
-            label="Label penanggung jawab (wajib bila label, mis. Gudang APD)"
+            label="Label penanggung jawab"
+            placeholder="Wajib bila label, mis. Gudang APD"
           />
           <.input
             field={@task_form[:kind]}
@@ -317,7 +325,8 @@ defmodule HrisWeb.Hr.OnboardingLive.Templates do
           <.input
             field={@task_form[:due_offset_days]}
             type="number"
-            label="Tenggat relatif tanggal mulai (hari, -30 s.d. 180)"
+            label="Tenggat relatif tanggal mulai (hari)"
+            placeholder="-30 s.d. 180"
             min="-30"
             max="180"
             required
@@ -357,11 +366,11 @@ defmodule HrisWeb.Hr.OnboardingLive.Templates do
               rows="2"
             />
           </div>
-          <div class="flex flex-wrap gap-2">
+          <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <button
               type="submit"
               id="onboarding-template-task-submit"
-              class="btn btn-primary min-h-11"
+              class="btn btn-primary min-h-11 w-full sm:w-auto"
             >
               {if @editing, do: "Simpan Tugas", else: "Tambah Tugas"}
             </button>
@@ -369,7 +378,7 @@ defmodule HrisWeb.Hr.OnboardingLive.Templates do
               :if={@editing}
               type="button"
               phx-click="cancel_edit"
-              class="btn btn-ghost min-h-11"
+              class="btn btn-ghost min-h-11 w-full sm:w-auto"
             >
               Batal ubah
             </button>

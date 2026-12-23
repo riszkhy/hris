@@ -69,10 +69,10 @@ defmodule HrisWeb.OnboardingSayaLive do
         Tidak ada onboarding berjalan untuk Anda saat ini.
       </p>
 
-      <section :if={@entry} id="onboarding-saya" class="space-y-2">
-        <div class="rounded-box bg-base-200/60 p-4">
+      <section :if={@entry} id="onboarding-saya" class="space-y-3">
+        <div class="rounded-box bg-base-200/60 p-4 sm:p-5">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2">
-            <h2 class="font-semibold">
+            <h2 class="text-lg font-semibold tracking-tight">
               Mulai kerja {Onboarding.format_date(@entry.onboarding.start_on)}
             </h2>
             <.onboarding_status_badge status={@entry.onboarding.status} />
@@ -89,10 +89,10 @@ defmodule HrisWeb.OnboardingSayaLive do
         />
       </section>
 
-      <section :if={@assigned != []} id="onboarding-assigned" class="space-y-2">
-        <h2 class="font-semibold">Tugas yang Ditunjuk ke Saya</h2>
+      <section :if={@assigned != []} id="onboarding-assigned" class="space-y-3">
+        <h2 class="text-lg font-semibold tracking-tight">Tugas yang Ditunjuk ke Saya</h2>
         <div :for={assigned <- @assigned} class="space-y-1">
-          <p class="text-sm text-base-content/70">
+          <p class="text-sm text-base-content/70 break-words">
             Onboarding {assigned.onboarding.snapshot_name}
           </p>
           <.task_card

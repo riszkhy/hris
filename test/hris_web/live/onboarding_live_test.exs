@@ -28,6 +28,7 @@ defmodule HrisWeb.OnboardingLiveTest do
     assert html =~ "Template Checklist"
     assert html =~ "Unduh Laporan"
     assert has_element?(view, "#onboarding-start-form")
+    assert has_element?(view, "#onboarding-summary")
 
     # Filter status selesai -> kosong.
     html =
@@ -36,6 +37,7 @@ defmodule HrisWeb.OnboardingLiveTest do
       |> render_change(%{filters: %{status: "selesai"}})
 
     assert html =~ "Belum ada onboarding yang cocok"
+    assert has_element?(view, "#onboarding-empty")
 
     # Mulai manual karyawan lain dari daftar.
     other = employee_with_account(%{name: "Manual UI", department_id: ctx.department.id})

@@ -16,7 +16,7 @@ defmodule HrisWeb.OnboardingComponents do
   def onboarding_status_badge(assigns) do
     ~H"""
     <span class={[
-      "badge badge-sm",
+      "badge badge-sm shrink-0 whitespace-nowrap",
       @status == "berjalan" && "badge-info",
       @status == "selesai" && "badge-success",
       @status == "dibatalkan" && "badge-error badge-outline"
@@ -30,14 +30,14 @@ defmodule HrisWeb.OnboardingComponents do
 
   def progress_bar(assigns) do
     ~H"""
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <progress
-        class="progress progress-primary h-3 flex-1"
+        class="progress progress-primary h-3 min-w-28 flex-1"
         value={@entry.progress_percent}
         max="100"
         aria-label={"Progres onboarding #{@entry.progress_percent} persen"}
       ></progress>
-      <span class="text-sm font-medium whitespace-nowrap">
+      <span class="text-sm font-medium whitespace-nowrap tabular-nums">
         {@entry.done}/{@entry.total} · {@entry.progress_percent}%
       </span>
       <span :if={@entry.overdue_count > 0} class="badge badge-error badge-sm whitespace-nowrap">
@@ -81,12 +81,12 @@ defmodule HrisWeb.OnboardingComponents do
     ~H"""
     <article
       id={"onboarding-task-#{@task.id}"}
-      class="rounded-box bg-base-100 p-3 ring-1 ring-base-300/60"
+      class="rounded-box bg-base-100 p-4 ring-1 ring-base-300/60"
     >
-      <div class="flex flex-wrap items-start justify-between gap-2">
-        <h3 class="font-medium">{@task.title}</h3>
+      <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <h3 class="min-w-0 font-semibold leading-snug break-words">{@task.title}</h3>
         <span class={[
-          "badge badge-sm whitespace-nowrap",
+          "badge badge-sm shrink-0 whitespace-nowrap",
           @task_entry.status == "selesai" && "badge-success",
           @task_entry.status == "dilewati" && "badge-warning",
           @task_entry.status == "belum" && "badge-ghost"
@@ -95,28 +95,41 @@ defmodule HrisWeb.OnboardingComponents do
         </span>
       </div>
 
-      <p :if={@task.description} class="pt-1 text-sm text-base-content/70">{@task.description}</p>
+      <p :if={@task.description} class="pt-1 text-sm leading-relaxed text-base-content/70 break-words">
+        {@task.description}
+      </p>
 
       <div class="flex flex-wrap gap-1 pt-2 text-xs">
-        <span class="badge badge-outline badge-sm">
+        <span class="badge badge-outline badge-sm h-auto min-h-6 max-w-full py-0.5 text-left whitespace-normal">
           Penanggung jawab: {Task.assignee_label_text(@task)}
         </span>
-        <span :if={@task.assignee_user} class="badge badge-outline badge-sm">
+        <span
+          :if={@task.assignee_user}
+          class="badge badge-outline badge-sm h-auto min-h-6 max-w-full py-0.5 text-left break-all whitespace-normal"
+        >
           Ditunjuk: {@task.assignee_user.email}
         </span>
-        <span class="badge badge-outline badge-sm">
+        <span class="badge badge-outline badge-sm h-auto min-h-6 max-w-full py-0.5 text-left whitespace-normal">
           Tenggat {Onboarding.format_date(@task.due_on)}
         </span>
-        <span :if={@task_entry.overdue} class="badge badge-error badge-sm">Lewat tenggat</span>
-        <span :if={@task_entry.auto} class="badge badge-info badge-outline badge-sm">
+        <span :if={@task_entry.overdue} class="badge badge-error badge-sm whitespace-nowrap">Lewat tenggat</span>
+        <span :if={@task_entry.auto} class="badge badge-info badge-outline badge-sm whitespace-nowrap">
           Otomatis dari data
         </span>
-        <span :if={Onboarding.marker_label(@task_entry.marker)} class="badge badge-warning badge-sm">
+        <span
+          :if={Onboarding.marker_label(@task_entry.marker)}
+          class="badge badge-warning badge-sm h-auto min-h-6 max-w-full py-0.5 text-left whitespace-normal"
+        >
           {Onboarding.marker_label(@task_entry.marker)}
         </span>
       </div>
 
-      <p :if={@task_entry.detail} class="pt-2 text-sm text-base-content/70">{@task_entry.detail}</p>
+      <p
+        :if={@task_entry.detail}
+        class="pt-2 text-sm leading-relaxed text-base-content/70 break-words"
+      >
+        {@task_entry.detail}
+      </p>
 
       <p
         :if={@task.completed_at && @task.kind == "manual"}
@@ -136,10 +149,10 @@ defmodule HrisWeb.OnboardingComponents do
         :if={@can_complete}
         id={"onboarding-task-complete-#{@task.id}"}
         phx-submit="complete_task"
-        class="flex flex-wrap items-end gap-2 pt-3"
+        class="flex flex-col gap-2 pt-3 sm:flex-row sm:flex-wrap sm:items-end"
       >
         <input type="hidden" name="task_id" value={@task.id} />
-        <label class="form-control min-w-48 flex-1">
+        <label class="form-control min-w-0 flex-1">
           <span class="label-text pb-1 text-xs">Catatan (opsional)</span>
           <input
             type="text"
@@ -148,17 +161,17 @@ defmodule HrisWeb.OnboardingComponents do
             placeholder="Catatan penyelesaian"
           />
         </label>
-        <button type="submit" class="btn btn-success min-h-11">Tandai selesai</button>
+        <button type="submit" class="btn btn-success min-h-11 w-full shrink-0 sm:w-auto">Tandai selesai</button>
       </form>
 
       <form
         :if={@can_skip}
         id={"onboarding-task-skip-#{@task.id}"}
         phx-submit="skip_task"
-        class="flex flex-wrap items-end gap-2 pt-3"
+        class="flex flex-col gap-2 pt-3 sm:flex-row sm:flex-wrap sm:items-end"
       >
         <input type="hidden" name="task_id" value={@task.id} />
-        <label class="form-control min-w-48 flex-1">
+        <label class="form-control min-w-0 flex-1">
           <span class="label-text pb-1 text-xs">Alasan melewati (wajib, khusus HR)</span>
           <input
             type="text"
@@ -168,17 +181,17 @@ defmodule HrisWeb.OnboardingComponents do
             placeholder="Alasan tugas dilewati"
           />
         </label>
-        <button type="submit" class="btn btn-warning btn-outline min-h-11">Lewati</button>
+        <button type="submit" class="btn btn-warning btn-outline min-h-11 w-full shrink-0 sm:w-auto">Lewati</button>
       </form>
 
       <form
         :if={@can_reopen}
         id={"onboarding-task-reopen-#{@task.id}"}
         phx-submit="reopen_task"
-        class="flex flex-wrap items-end gap-2 pt-3"
+        class="flex flex-col gap-2 pt-3 sm:flex-row sm:flex-wrap sm:items-end"
       >
         <input type="hidden" name="task_id" value={@task.id} />
-        <label class="form-control min-w-48 flex-1">
+        <label class="form-control min-w-0 flex-1">
           <span class="label-text pb-1 text-xs">Alasan membuka kembali (wajib)</span>
           <input
             type="text"
@@ -188,17 +201,17 @@ defmodule HrisWeb.OnboardingComponents do
             placeholder="Alasan dibuka kembali"
           />
         </label>
-        <button type="submit" class="btn btn-outline min-h-11">Buka kembali</button>
+        <button type="submit" class="btn btn-outline min-h-11 w-full shrink-0 sm:w-auto">Buka kembali</button>
       </form>
 
       <form
         :if={@can_manage && @onboarding.status == "berjalan"}
         id={"onboarding-task-assign-#{@task.id}"}
         phx-submit="assign_task"
-        class="flex flex-wrap items-end gap-2 pt-3"
+        class="flex flex-col gap-2 pt-3 sm:flex-row sm:flex-wrap sm:items-end"
       >
         <input type="hidden" name="task_id" value={@task.id} />
-        <label class="form-control min-w-48 flex-1">
+        <label class="form-control min-w-0 flex-1">
           <span class="label-text pb-1 text-xs">Penunjuk akun (mis. buddy, opsional)</span>
           <select name="user_id" class="select select-bordered min-h-11 w-full">
             <option value="">— tanpa penunjuk —</option>
@@ -211,7 +224,7 @@ defmodule HrisWeb.OnboardingComponents do
             </option>
           </select>
         </label>
-        <button type="submit" class="btn btn-ghost min-h-11">Tunjuk</button>
+        <button type="submit" class="btn btn-ghost min-h-11 w-full shrink-0 sm:w-auto">Tunjuk</button>
       </form>
     </article>
     """

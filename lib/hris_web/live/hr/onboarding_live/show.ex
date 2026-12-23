@@ -110,15 +110,16 @@ defmodule HrisWeb.Hr.OnboardingLive.Show do
         </:actions>
       </.header>
 
-      <section id="onboarding-progress" class="rounded-box bg-base-200/60 p-4">
+      <section id="onboarding-progress" class="rounded-box bg-base-200/60 p-4 sm:p-5">
+        <h2 class="pb-2 text-lg font-semibold tracking-tight">Progres</h2>
         <.progress_bar entry={@entry} />
-        <p :if={@onboarding.completed_at} class="pt-2 text-sm">
+        <p :if={@onboarding.completed_at} class="pt-3 text-sm leading-relaxed break-words">
           Selesai {Hris.Attendance.format_jakarta_datetime(@onboarding.completed_at)} WIB
           <span :if={@can_manage && @onboarding.completed_reason}>
             — {@onboarding.completed_reason}
           </span>
         </p>
-        <p :if={@onboarding.cancelled_at} class="pt-2 text-sm">
+        <p :if={@onboarding.cancelled_at} class="pt-3 text-sm leading-relaxed break-words">
           Dibatalkan {Hris.Attendance.format_jakarta_datetime(@onboarding.cancelled_at)} WIB
           <span :if={@can_manage && @onboarding.cancelled_reason}>
             — {@onboarding.cancelled_reason}
@@ -126,8 +127,13 @@ defmodule HrisWeb.Hr.OnboardingLive.Show do
         </p>
       </section>
 
-      <section class="space-y-2">
-        <h2 class="font-semibold">Checklist Tugas</h2>
+      <section class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-lg font-semibold tracking-tight">Checklist Tugas</h2>
+          <span class="badge badge-ghost whitespace-nowrap tabular-nums">
+            {@entry.done}/{@entry.total} tuntas
+          </span>
+        </div>
         <.task_card
           :for={task_entry <- @entry.tasks}
           onboarding={@onboarding}
@@ -141,26 +147,32 @@ defmodule HrisWeb.Hr.OnboardingLive.Show do
       <section
         :if={@can_manage && @onboarding.status == "berjalan"}
         id="onboarding-manage-actions"
-        class="grid gap-4 rounded-box bg-base-200/60 p-4 sm:grid-cols-2"
+        class="grid gap-6 rounded-box bg-base-200/60 p-4 sm:p-5 lg:grid-cols-2"
       >
         <.form for={@complete_form} id="onboarding-complete-form" phx-submit="complete_manual">
-          <h3 class="pb-2 font-semibold">Tandai Selesai Manual</h3>
+          <h3 class="pb-1 font-semibold">Tandai Selesai Manual</h3>
+          <p class="pb-2 text-sm leading-relaxed text-base-content/70">
+            Tutup onboarding tanpa menunggu semua tugas tuntas.
+          </p>
           <.input
             field={@complete_form[:reason]}
             type="text"
             label="Alasan (wajib)"
             required
           />
-          <button type="submit" class="btn btn-success mt-2 min-h-11">
+          <button type="submit" class="btn btn-success mt-2 min-h-11 w-full sm:w-auto">
             Selesai Manual
           </button>
         </.form>
         <.form for={@cancel_form} id="onboarding-cancel-form" phx-submit="cancel">
-          <h3 class="pb-2 font-semibold">Batalkan Onboarding</h3>
+          <h3 class="pb-1 font-semibold">Batalkan Onboarding</h3>
+          <p class="pb-2 text-sm leading-relaxed text-base-content/70">
+            Hentikan checklist ini; riwayatnya tetap tersimpan.
+          </p>
           <.input field={@cancel_form[:reason]} type="text" label="Alasan (wajib)" required />
           <button
             type="submit"
-            class="btn btn-error btn-outline mt-2 min-h-11"
+            class="btn btn-error btn-outline mt-2 min-h-11 w-full sm:w-auto"
             data-confirm="Batalkan onboarding ini?"
           >
             Batalkan
@@ -168,10 +180,14 @@ defmodule HrisWeb.Hr.OnboardingLive.Show do
         </.form>
       </section>
 
-      <section id="onboarding-history" class="rounded-box bg-base-200/60 p-4">
-        <h2 class="pb-2 font-semibold">Riwayat</h2>
-        <ul class="space-y-2 text-sm">
-          <li :for={history <- @onboarding.history} id={"onboarding-history-#{history.id}"}>
+      <section id="onboarding-history" class="rounded-box bg-base-200/60 p-4 sm:p-5">
+        <h2 class="pb-2 text-lg font-semibold tracking-tight">Riwayat</h2>
+        <ul class="divide-y divide-base-300/60 text-sm">
+          <li
+            :for={history <- @onboarding.history}
+            id={"onboarding-history-#{history.id}"}
+            class="py-2 leading-relaxed break-words first:pt-0 last:pb-0"
+          >
             <span class="font-medium">{History.action_label(history.action)}</span>
             <span :if={history.detail}>· {history.detail}</span>
             <span class="text-base-content/60">
