@@ -111,6 +111,19 @@ config :hris, Oban,
      timezone: "Asia/Jakarta"}
   ]
 
+# Tukar shift (FR-18 Sprint 20, default OI-53/OI-56 disetujui
+# 23 Des 2026): ajukan maks 24 jam sebelum shift paling awal,
+# paling jauh 60 hari, belum tuntas 12 jam sebelum shift
+# kedaluwarsa, jeda istirahat < 8 jam tolak keras dan 8-<11 jam
+# peringatan konfirmasi atasan, maks 3 tawaran terbuka/karyawan.
+config :hris, :shift_swaps,
+  submit_lead_hours: 24,
+  max_ahead_days: 60,
+  expire_lead_hours: 12,
+  rest_hard_hours: 8,
+  rest_warn_hours: 11,
+  max_open_offers: 3
+
 # Absensi (FR-03): koordinat/radius pabrik masih TBD (OI-11) — diisi
 # dari env FACTORY_LAT/FACTORY_LNG/FACTORY_RADIUS_M di runtime.exs.
 # Tanpa konfigurasi, GPS dicatat dengan status not_configured.

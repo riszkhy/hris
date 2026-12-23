@@ -26,6 +26,7 @@ defmodule Hris.Reports do
     Offboarding,
     Onboarding,
     Recruitment,
+    ShiftSwaps,
     Repo,
     Training
   }
@@ -40,7 +41,7 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll pph21 karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding)
+  @report_keys ~w(absensi lembur cuti payroll pph21 karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding tukar_shift)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
@@ -68,6 +69,10 @@ defmodule Hris.Reports do
     "offboarding" => %{
       "daftar" => "offboarding",
       "tugas" => "offboarding_tugas"
+    },
+    "tukar_shift" => %{
+      "daftar" => "tukar_shift",
+      "distribusi" => "tukar_shift_distribusi"
     }
   }
 
@@ -83,7 +88,8 @@ defmodule Hris.Reports do
     "appraisal" => "Laporan Appraisal",
     "pelatihan" => "Laporan Pelatihan",
     "onboarding" => "Laporan Onboarding",
-    "offboarding" => "Laporan Offboarding"
+    "offboarding" => "Laporan Offboarding",
+    "tukar_shift" => "Laporan Tukar Shift"
   }
 
   @orientations %{
@@ -98,7 +104,8 @@ defmodule Hris.Reports do
     "appraisal" => :landscape,
     "pelatihan" => :landscape,
     "onboarding" => :landscape,
-    "offboarding" => :landscape
+    "offboarding" => :landscape,
+    "tukar_shift" => :landscape
   }
 
   @source_paths %{
@@ -113,7 +120,8 @@ defmodule Hris.Reports do
     "appraisal" => "/hr/appraisal",
     "pelatihan" => "/hr/pelatihan",
     "onboarding" => "/hr/onboarding",
-    "offboarding" => "/hr/offboarding"
+    "offboarding" => "/hr/offboarding",
+    "tukar_shift" => "/hr/tukar-shift"
   }
 
   def report_keys, do: @report_keys
@@ -152,6 +160,10 @@ defmodule Hris.Reports do
   # offboarding.view; jenis keluar sebagai kategori turnover,
   # tanpa rincian alasan/catatan/snapshot cuti di dataset.
   def permissions_for("offboarding"), do: ["reports.export", "offboarding.view"]
+
+  # Tukar shift (Sprint 20 §12): reports.export DAN
+  # shift_swaps.view; tanpa alasan tukar/penolakan/pembatalan.
+  def permissions_for("tukar_shift"), do: ["reports.export", "shift_swaps.view"]
   def permissions_for(report), do: [permission_for(report)]
 
   @doc """
@@ -266,6 +278,12 @@ defmodule Hris.Reports do
     {:ok, Enum.filter(datasets, &(&1.key == "offboarding"))}
   end
 
+  # PDF tukar shift hanya ringkas distribusi status per
+  # departemen; daftar per pengajuan CSV/XLSX (Sprint 20 §12).
+  defp select_datasets("tukar_shift", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key == "tukar_shift_distribusi"))}
+  end
+
   # PDF PPh 21 hanya rekap per masa ringkas; berkas siap converter
   # BPMP/BPA1/BP21 + rekap tahunan hanya CSV/XLSX (Sprint 19 §7).
   defp select_datasets("pph21", "pdf", _dataset_param, datasets) do
@@ -341,6 +359,7 @@ defmodule Hris.Reports do
   defp build_datasets("pelatihan", params), do: build_pelatihan(params)
   defp build_datasets("onboarding", params), do: build_onboarding(params)
   defp build_datasets("offboarding", params), do: build_offboarding(params)
+  defp build_datasets("tukar_shift", params), do: build_tukar_shift(params)
 
   defp build_absensi(params) do
     today = Attendance.jakarta_today()
@@ -2054,6 +2073,157 @@ defmodule Hris.Reports do
       Offboarding.Task.status_label(task_entry.status),
       yes_no(task_entry.overdue)
     ]
+  end
+
+  # Laporan tukar shift (Sprint 20 §12): satu baris per pengajuan
+  # + distribusi status per departemen (PDF ringkas). Permission
+  # reports.export + shift_swaps.view, audit unduhan sebelum
+  # berkas dikirim, tanpa alasan tukar/penolakan/pembatalan.
+  defp build_tukar_shift(params) do
+    today = Attendance.jakarta_today()
+
+    with {:ok, date_from} <-
+           parse_date(params["date_from"], Date.add(today, -90), "Tanggal mulai"),
+         {:ok, date_to} <- parse_date(params["date_to"], Date.add(today, 90), "Tanggal selesai"),
+         :ok <- check_range(date_from, date_to),
+         {:ok, status} <-
+           parse_choice(params["status"], ShiftSwaps.Request.statuses(), "Status tukar shift"),
+         {:ok, department_id} <- parse_department(params["department_id"]) do
+      requests =
+        ShiftSwaps.report_entries(%{
+          status: status,
+          department_id: department_id,
+          date_from: date_from,
+          date_to: date_to
+        })
+
+      daftar = %Dataset{
+        key: "tukar_shift",
+        sheet_name: "Tukar Shift",
+        columns:
+          Dataset.columns([
+            {"ID", :integer, 8},
+            {"Pengaju", :text, 24},
+            {"Departemen Pengaju", :text, 20},
+            {"Rekan", :text, 24},
+            {"Departemen Rekan", :text, 20},
+            {"Bentuk", :text, 26},
+            {"Cara", :text, 16},
+            {"Tanggal Pengaju", :date, 15},
+            {"Tanggal Rekan", :date, 15},
+            {"Shift Asal Pengaju", :text, 18},
+            {"Shift Asal Rekan", :text, 18},
+            {"Shift Hasil Pengaju", :text, 18},
+            {"Shift Hasil Rekan", :text, 18},
+            {"Status", :text, 18},
+            {"Penilai", :text, 30},
+            {"Keputusan Pada", :datetime, 17},
+            {"Diajukan Pada", :datetime, 17}
+          ]),
+        rows: Enum.map(requests, &tukar_shift_row/1)
+      }
+
+      distribusi = %Dataset{
+        key: "tukar_shift_distribusi",
+        sheet_name: "Distribusi",
+        columns:
+          Dataset.columns([
+            {"Departemen", :text, 24},
+            {"Status", :text, 20},
+            {"Jumlah", :integer, 12}
+          ]),
+        rows: tukar_shift_distribution(requests)
+      }
+
+      {:ok,
+       %{
+         datasets: [daftar, distribusi],
+         filters:
+           compact_filters(%{
+             "date_from" => Date.to_iso8601(date_from),
+             "date_to" => Date.to_iso8601(date_to),
+             "status" => status,
+             "department_id" => department_id
+           }),
+         file_filter: nil,
+         filter_summary:
+           "Tanggal pengaju #{format_date_id(date_from)} s.d. #{format_date_id(date_to)}",
+         note:
+           "PDF hanya distribusi status per departemen; daftar per pengajuan hanya CSV/XLSX. " <>
+             "Tanpa alasan tukar, alasan penolakan, dan alasan pembatalan."
+       }}
+    end
+  end
+
+  defp tukar_shift_row(request) do
+    {result_requester, result_counterpart} =
+      case request.kind do
+        "shift" ->
+          {request.counterpart_shift && request.counterpart_shift.name,
+           request.requester_shift && request.requester_shift.name}
+
+        "hari" ->
+          {request.counterpart_shift && request.counterpart_shift.name,
+           request.requester_shift && request.requester_shift.name}
+
+        _ ->
+          {nil, nil}
+      end
+
+    [
+      request.id,
+      request.requester && request.requester.name,
+      request.requester && request.requester.department &&
+        request.requester.department.name,
+      request.counterpart && request.counterpart.name,
+      request.counterpart && request.counterpart.department &&
+        request.counterpart.department.name,
+      ShiftSwaps.Request.kind_label(request.kind),
+      ShiftSwaps.Request.mode_label(request.mode),
+      request.requester_date,
+      request.counterpart_date,
+      request.requester_shift && request.requester_shift.name,
+      request.counterpart_shift && request.counterpart_shift.name,
+      result_requester,
+      result_counterpart,
+      ShiftSwaps.Request.status_label(request.status),
+      tukar_shift_approvers(request),
+      jakarta(request.decided_at),
+      jakarta(request.inserted_at)
+    ]
+  end
+
+  defp tukar_shift_approvers(request) do
+    request
+    |> ShiftSwaps.Request.approver_slots()
+    |> Enum.map(fn slot ->
+      name =
+        cond do
+          slot.is_hr -> "HR"
+          slot.slot == 1 and request.approver1_employee -> request.approver1_employee.name
+          slot.slot == 2 and request.approver2_employee -> request.approver2_employee.name
+          true -> "Atasan"
+        end
+
+      case slot.decision do
+        nil -> name <> " (menunggu)"
+        decision -> name <> " (" <> decision <> ")"
+      end
+    end)
+    |> Enum.join("; ")
+  end
+
+  defp tukar_shift_distribution(requests) do
+    requests
+    |> Enum.group_by(fn request ->
+      department =
+        request.requester && request.requester.department &&
+          request.requester.department.name
+
+      {department || "Tanpa departemen", ShiftSwaps.Request.status_label(request.status)}
+    end)
+    |> Enum.map(fn {{department, status}, group} -> [department, status, length(group)] end)
+    |> Enum.sort()
   end
 
   defp parse_catalog(nil), do: {:ok, nil}

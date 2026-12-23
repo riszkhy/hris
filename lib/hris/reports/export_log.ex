@@ -13,6 +13,7 @@ defmodule Hris.Reports.ExportLog do
               appraisal_distribusi appraisal_ringkasan pelatihan_sesi
               pelatihan_peserta pelatihan_kepatuhan pelatihan_kepatuhan_ringkasan
               onboarding onboarding_tugas offboarding offboarding_tugas
+              tukar_shift tukar_shift_distribusi
               pph21 pph21_bpmp pph21_bpa1 pph21_bp21 pph21_tahunan)
   @formats ~w(csv xlsx pdf)
 

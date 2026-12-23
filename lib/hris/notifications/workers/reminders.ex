@@ -38,6 +38,10 @@ defmodule Hris.Notifications.Workers.Reminders do
     terdaftar (bukan daftar tunggu/batal) + ringkasan kepatuhan
     pelatihan wajib maks 1x/minggu/katalog ke training.view dan
     atasan, tanpa nama karyawan di email.
+  - Tukar shift (FR-18 Sprint 20): kedaluwarsa belum tuntas
+    melewati batas 12 jam sebelum shift, `disetujui` lewat
+    tanggal menjadi `selesai`, pengingat H-1 ke kedua pihak
+    (kategori `tukar_shift`, email tanpa alasan).
   - Email `tertunda_prasyarat` umur < 7 hari dijadwalkan ulang
     bila mailer kini terkonfigurasi.
   - Retensi tanggal 1: notifikasi sudah dibaca > 12 bulan dihapus;
@@ -114,6 +118,7 @@ defmodule Hris.Notifications.Workers.Reminders do
         today |> Hris.Offboarding.send_task_reminders() |> stringify_counts(),
       "offboarding_overdue_summary" =>
         today |> Hris.Offboarding.send_overdue_summary() |> stringify_counts(),
+      "shift_swaps" => today |> Hris.ShiftSwaps.run_daily(now) |> stringify_counts(),
       "retention_deleted" => retention(today, now)
     }
 

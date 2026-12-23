@@ -87,8 +87,8 @@ defmodule Hris.OffboardingTest do
   end
 
   describe "permission baru (Sprint 18)" do
-    test "36 permission, HR + System Admin bawaan dapat offboarding.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 36
+    test "38 permission (36 + 2 tukar shift Sprint 20), HR + System Admin bawaan dapat offboarding.view/manage, lain tidak" do
+      assert length(Authorization.permission_keys()) == 38
 
       for permission <- ["offboarding.view", "offboarding.manage"] do
         assert permission in Authorization.permission_keys()

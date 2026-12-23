@@ -475,8 +475,8 @@ defmodule Hris.Pph21TerTest do
   end
 
   describe "permission + migrasi (§8-§9)" do
-    test "36 permission, payroll.tax bawaan HR + System Admin saja" do
-      assert length(Authorization.permission_keys()) == 36
+    test "38 permission (36 + 2 tukar shift Sprint 20), payroll.tax bawaan HR + System Admin saja" do
+      assert length(Authorization.permission_keys()) == 38
       assert "payroll.tax" in Authorization.permission_keys()
       assert Payroll.can_tax?(user_with_role_fixture("hr"))
       assert Payroll.can_tax?(user_with_role_fixture("system_admin"))

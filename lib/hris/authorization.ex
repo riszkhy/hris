@@ -56,7 +56,10 @@ defmodule Hris.Authorization do
     {"onboarding.manage", "Kelola template & onboarding karyawan", "Onboarding"},
     {"offboarding.view", "Lihat offboarding karyawan", "Offboarding"},
     {"offboarding.manage", "Kelola template & offboarding karyawan, lihat rincian alasan keluar",
-     "Offboarding"}
+     "Offboarding"},
+    {"shift_swaps.view", "Lihat semua pengajuan tukar shift + panel + laporan", "Tukar Shift"},
+    {"shift_swaps.manage", "Batalkan/tolak tukar shift atas nama HR, nilai jalur tanpa atasan",
+     "Tukar Shift"}
   ]
 
   @permission_keys Enum.map(@permissions, &elem(&1, 0))

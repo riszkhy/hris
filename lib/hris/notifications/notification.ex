@@ -45,9 +45,14 @@ defmodule Hris.Notifications.Notification do
     offboarding_cancelled offboarding_reopened
     offboarding_task_reminder offboarding_overdue_summary
     offboarding_account_deactivated offboarding_employee_deactivated
+    shift_swap_requested shift_swap_offer_claimed
+    shift_swap_counterpart_approved shift_swap_counterpart_rejected
+    shift_swap_pending_approval shift_swap_approved
+    shift_swap_rejected shift_swap_cancelled shift_swap_expired
+    shift_swap_reminder
   )
 
-  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding)
+  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding tukar_shift)
 
   schema "notifications" do
     field :event_type, :string
@@ -81,6 +86,7 @@ defmodule Hris.Notifications.Notification do
   def category_label("pelatihan"), do: "Pelatihan"
   def category_label("onboarding"), do: "Onboarding"
   def category_label("offboarding"), do: "Offboarding"
+  def category_label("tukar_shift"), do: "Tukar Shift"
   def category_label(other), do: other
 
   def changeset(notification, attrs) do

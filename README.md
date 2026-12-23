@@ -1070,3 +1070,74 @@ belum dicek hitung normal + peringatan dan ×120% flag mati
 default, OI-51 slip manual lama apa adanya + saldo awal isian
 HR, klasifikasi usulan dikonfirmasi HR per karyawan, ekspor
 siap converter (bukan XML langsung).
+
+## Sprint 20 — Tukar Shift (FR-18, disetujui Riszkhy 23 Des 2026)
+
+Karyawan menukar shift resmi di sistem (spesifikasi
+`../files/spesifikasi-sprint-20-tukar-shift-hris-2026-12-23.md`,
+semua default usulan OI-52..OI-58 disetujui): dua bentuk satu
+hari per pihak — **tukar shift tanggal sama** dan **tukar hari
+tanggal beda** (pihak pengganti wajib kosong/libur pada tanggal
+yang digantikan, §2.2; tanpa roster hari libur bentuk ini sering
+ditolak jelas, bukan menggandakan beban) — lewat **tunjuk
+rekan** atau **papan tawaran terbuka** maks 3 tawaran/karyawan,
+klaim pertama yang sah mengunci tawaran atomik (kunci baris +
+slot unik database `shift_swap_slots` partial unique
+`(employee_id, date)` aktif). Alur rekan setuju -> atasan
+penilai snapshot (dua atasan bila atasan kedua pihak beda,
+urutan bebas; pengaju tanpa atasan/atasan adalah pihak sendiri
+ke antrean HR `shift_swaps.manage`; persetujuan diri terblokir
+semua tahap; HR tidak menyetujui menggantikan atasan di luar
+slot HR). Batas terkonfigurasi `config :hris, :shift_swaps`:
+ajukan paling lambat 24 jam sebelum shift paling awal, maks
+60 hari, belum tuntas 12 jam sebelum shift kedaluwarsa (worker
+Reminders harian + penjaga transisi), jeda istirahat < 8 jam
+tolak keras dan 8–<11 jam peringatan konfirmasi atasan
+tercatat. Departemen sama wajib, jabatan beda peringatan;
+kontrak berakhir/offboarding/absensi/cuti disetujui/lembur
+disetujui bentrok/tukar aktif lain tolak keras, cuti/lembur
+menunggu + sesi pelatihan bentrok peringatan — diperiksa ulang
+di setiap transisi dalam transaksinya; jadwal berubah dari
+snapshot = kedaluwarsa berpenanda "jadwal berubah", tidak
+menukar dari jadwal basi.
+
+Persetujuan terakhir memecah penugasan periode kedua pihak
+dalam satu transaksi (segmen sebelum / satu hari hasil tukar
+berpenanda `shift_assignments.swap_request_id` + catatan
+"Tukar shift #… dengan {nama}" / sesudah, termasuk celah tukar
+hari dan periode terbuka), sehingga check-in (toleransi 10
+menit dari shift hasil, atribusi tanggal mulai shift malam),
+Shift Saya (penanda "hasil tukar dengan {nama}" + pintasan
+Tukar Shift), jadwal HR, dan payroll (kehadiran nyata, tanpa
+tunjangan/kompensasi baru) membaca jadwal yang sama. Pengaju
+membatalkan sebelum disetujui; sesudah disetujui hanya HR
+beralasan sebelum shift hasil mulai + belum ada absensi,
+transaksi kebalikan mengembalikan shift asal (jadwal yang
+sudah diubah HR sesudahnya tidak ditimpa diam-diam).
+
+Permission baru `shift_swaps.view`/`shift_swaps.manage`
+(36 → 38, migrasi menyisipkan ke role HR/System Admin live
+pola Sprint 11–19, rollback+up teruji di atas role +
+penugasan lama; rollback tidak menyentuh segmen hasil tukar).
+Notifikasi kategori `tukar_shift` (preferensi email per
+kategori, email tanpa alasan) per peristiwa + pengingat H-1
+bucket Reminders; papan baru tidak disiarkan ke departemen.
+Alasan tukar opsional maks 255 hanya pihak/atasan penilai/
+pemegang view — tidak di papan, notifikasi, atau laporan.
+Layar karyawan `/tukar-shift` (strip ringkasan, tab Pengajuan
+Saya/Permintaan Masuk/Papan Tawaran/Ajukan + pratinjau
+pemeriksaan), atasan `/atasan/tukar-shift`, HR
+`/hr/tukar-shift` (filter, detail+riwayat, antrean slot HR,
+batalkan) pola rapihan onboarding (kartu mobile, badge
+nowrap, empty state, bottom nav karyawan tetap 6), panel
+dashboard HR gate `shift_swaps.view` (menunggu atasan
+> 2×24 jam, disetujui 7 hari ke depan). Laporan `tukar_shift`
+daftar per pengajuan CSV/XLSX + PDF distribusi status per
+departemen, permission ganda `reports.export` +
+`shift_swaps.view`, audit unduhan, tanpa alasan apa pun.
+Test UAT-35/UAT-36 + konkurensi klaim/slot (32 test baru,
+`mix precommit` hijau 790 test dari baseline 758, assets
+build hijau). Status:
+implementasi selesai lokal 23 Des 2026; push/deploy +
+verifikasi live menyusul oleh parent (jangan membuat tukar
+karyawan riil sebagai uji).

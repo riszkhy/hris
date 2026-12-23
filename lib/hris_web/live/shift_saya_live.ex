@@ -39,6 +39,22 @@ defmodule HrisWeb.ShiftSayaLive do
      |> assign(:history, history)}
   end
 
+  # Penanda hasil tukar (FR-18 Sprint 20): nama pihak lain.
+  defp swap_other_name(%{swap_request: %Hris.ShiftSwaps.Request{} = request}, employee_id) do
+    cond do
+      request.requester_id == employee_id and request.counterpart ->
+        request.counterpart.name
+
+      request.counterpart_id == employee_id and request.requester ->
+        request.requester.name
+
+      true ->
+        nil
+    end
+  end
+
+  defp swap_other_name(_assignment, _employee_id), do: nil
+
   defp period_label(assignment) do
     from = Calendar.strftime(assignment.effective_from, "%d/%m/%Y")
 
@@ -60,6 +76,11 @@ defmodule HrisWeb.ShiftSayaLive do
       <p>Kerja efektif: {Shift.effective_label(@assignment.shift)}</p>
       <p>Periode: {period_label(@assignment)}</p>
       <p :if={@assignment.note}>Catatan: {@assignment.note}</p>
+      <p :if={swap_other_name(@assignment, @employee_id)}>
+        <span class="badge badge-info whitespace-nowrap">
+          Hasil tukar dengan {swap_other_name(@assignment, @employee_id)}
+        </span>
+      </p>
     </div>
     """
   end
@@ -81,13 +102,26 @@ defmodule HrisWeb.ShiftSayaLive do
       </div>
 
       <div :if={@employee} class="space-y-4">
-        <p id="employee-name" class="font-semibold">
-          {@employee.name} ({@employee.employee_code})
-        </p>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p id="employee-name" class="font-semibold">
+            {@employee.name} ({@employee.employee_code})
+          </p>
+          <.link
+            navigate={~p"/tukar-shift"}
+            id="shift-saya-tukar-shift"
+            class="btn btn-outline btn-sm min-h-11"
+          >
+            <.icon name="hero-arrows-right-left" class="size-5" /> Tukar Shift
+          </.link>
+        </div>
 
         <div :if={@current_assignment}>
           <h2 class="text-lg font-semibold">Shift aktif hari ini</h2>
-          <.shift_detail id="current-shift" assignment={@current_assignment} />
+          <.shift_detail
+            id="current-shift"
+            assignment={@current_assignment}
+            employee_id={@employee.id}
+          />
         </div>
 
         <div :if={is_nil(@current_assignment)} id="no-active-shift" class="alert alert-warning">
@@ -99,7 +133,7 @@ defmodule HrisWeb.ShiftSayaLive do
 
         <div :if={@next_assignment}>
           <h2 class="text-lg font-semibold">Shift berikutnya</h2>
-          <.shift_detail id="next-shift" assignment={@next_assignment} />
+          <.shift_detail id="next-shift" assignment={@next_assignment} employee_id={@employee.id} />
         </div>
 
         <div :if={@history != []}>
@@ -108,6 +142,14 @@ defmodule HrisWeb.ShiftSayaLive do
             <:col :let={assignment} label="Shift">{assignment.shift.name}</:col>
             <:col :let={assignment} label="Jam">{Shift.hours_label(assignment.shift)}</:col>
             <:col :let={assignment} label="Periode">{period_label(assignment)}</:col>
+            <:col :let={assignment} label="Keterangan">
+              <span
+                :if={swap_other_name(assignment, @employee.id)}
+                class="badge badge-info badge-sm whitespace-nowrap"
+              >
+                Hasil tukar dengan {swap_other_name(assignment, @employee.id)}
+              </span>
+            </:col>
           </.table>
         </div>
       </div>

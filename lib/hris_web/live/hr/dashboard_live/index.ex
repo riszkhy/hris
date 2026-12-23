@@ -63,6 +63,14 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         Hris.Offboarding.dashboard_panel(summary.today)
       end
 
+    # Panel tukar shift (Sprint 20) hanya pemegang
+    # shift_swaps.view/manage: menunggu atasan > 2x24 jam +
+    # disetujui 7 hari ke depan.
+    shift_swap_panel =
+      if Hris.ShiftSwaps.can_view_permission?(user) do
+        Hris.ShiftSwaps.dashboard_panel(summary.today)
+      end
+
     {:ok,
      socket
      |> assign(:summary, summary)
@@ -71,7 +79,8 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
      |> assign(:appraisal_panel, appraisal_panel)
      |> assign(:training_panel, training_panel)
      |> assign(:onboarding_panel, onboarding_panel)
-     |> assign(:offboarding_panel, offboarding_panel)}
+     |> assign(:offboarding_panel, offboarding_panel)
+     |> assign(:shift_swap_panel, shift_swap_panel)}
   end
 
   @impl true
@@ -564,6 +573,44 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
             </ul>
           </div>
         </div>
+      </section>
+
+      <section
+        :if={@shift_swap_panel}
+        id="dashboard-tukar-shift"
+        class="rounded-box bg-base-200/60 p-4"
+      >
+        <h2 class="flex flex-wrap items-center gap-2 pb-2 font-semibold">
+          <.link navigate={~p"/hr/tukar-shift"} class="hover:underline">Tukar Shift</.link>
+          <span class="badge badge-primary badge-sm whitespace-nowrap">
+            {@shift_swap_panel.waiting_atasan} menunggu atasan
+          </span>
+          <span
+            :if={@shift_swap_panel.waiting_atasan_stale > 0}
+            class="badge badge-error badge-sm whitespace-nowrap"
+          >
+            {@shift_swap_panel.waiting_atasan_stale} menunggu &gt; 2×24 jam
+          </span>
+          <span class="badge badge-info badge-sm whitespace-nowrap">
+            {@shift_swap_panel.open_offers} tawaran terbuka
+          </span>
+          <span class="badge badge-success badge-sm whitespace-nowrap">
+            {@shift_swap_panel.approved_soon_count} disetujui 7 hari ke depan
+          </span>
+        </h2>
+        <p :if={@shift_swap_panel.approved_soon == []} class="mt-1 text-sm">
+          Tidak ada tukar shift disetujui 7 hari ke depan.
+        </p>
+        <ul class="mt-1 space-y-1 text-sm">
+          <li :for={request <- @shift_swap_panel.approved_soon}>
+            <.link
+              navigate={~p"/hr/tukar-shift?detail=#{request.id}"}
+              class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+            >
+              <span class="font-medium break-words">{Hris.ShiftSwaps.summary_text(request)}</span>
+            </.link>
+          </li>
+        </ul>
       </section>
     </Layouts.app>
     """

@@ -113,7 +113,7 @@ defmodule Hris.TrainingTest do
 
   describe "permission baru (Sprint 16)" do
     test "31 permission, HR + System Admin bawaan dapat training.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 36
+      assert length(Authorization.permission_keys()) == 38
 
       for permission <- ["training.view", "training.manage"] do
         assert permission in Authorization.permission_keys()

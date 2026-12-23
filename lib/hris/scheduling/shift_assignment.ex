@@ -26,6 +26,8 @@ defmodule Hris.Scheduling.ShiftAssignment do
 
     belongs_to :employee, Hris.Employees.Employee
     belongs_to :shift, Hris.Scheduling.Shift
+    # Penanda segmen satu hari hasil tukar shift (FR-18 Sprint 20).
+    belongs_to :swap_request, Hris.ShiftSwaps.Request
 
     timestamps(type: :utc_datetime)
   end

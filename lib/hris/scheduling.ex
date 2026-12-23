@@ -105,7 +105,7 @@ defmodule Hris.Scheduling do
     |> filter_assignment_department(Keyword.get(opts, :department_id))
     |> filter_assignment_shift(Keyword.get(opts, :shift_id))
     |> order_by([a, e], asc: e.name, asc: a.effective_from)
-    |> preload([:shift, employee: [:department]])
+    |> preload([:shift, :swap_request, employee: [:department]])
     |> Repo.all()
   end
 
@@ -122,7 +122,7 @@ defmodule Hris.Scheduling do
     |> filter_assignment_shift(Keyword.get(opts, :shift_id))
     |> order_by([a], desc: a.effective_until, desc: a.effective_from)
     |> limit(^limit)
-    |> preload([:shift, employee: [:department]])
+    |> preload([:shift, :swap_request, employee: [:department]])
     |> Repo.all()
   end
 
@@ -208,7 +208,9 @@ defmodule Hris.Scheduling do
   defp filter_employee_department(query, _), do: query
 
   def get_assignment!(id) do
-    ShiftAssignment |> Repo.get!(id) |> Repo.preload([:shift, employee: [:department]])
+    ShiftAssignment
+    |> Repo.get!(id)
+    |> Repo.preload([:shift, :swap_request, employee: [:department]])
   end
 
   def create_assignment(attrs) do
@@ -226,7 +228,7 @@ defmodule Hris.Scheduling do
   end
 
   defp preload_assignment({:ok, assignment}),
-    do: {:ok, Repo.preload(assignment, [:shift, employee: [:department]])}
+    do: {:ok, Repo.preload(assignment, [:shift, :swap_request, employee: [:department]])}
 
   defp preload_assignment(other), do: other
 
@@ -278,7 +280,7 @@ defmodule Hris.Scheduling do
 
             case %ShiftAssignment{} |> ShiftAssignment.changeset(attrs) |> Repo.insert() do
               {:ok, assignment} ->
-                Repo.preload(assignment, [:shift, employee: [:department]])
+                Repo.preload(assignment, [:shift, :swap_request, employee: [:department]])
 
               {:error, changeset} ->
                 Repo.rollback(changeset)
@@ -310,7 +312,7 @@ defmodule Hris.Scheduling do
     |> where([a], a.employee_id == ^employee_id)
     |> where([a], a.effective_from <= ^date)
     |> where([a], is_nil(a.effective_until) or a.effective_until >= ^date)
-    |> preload([:shift])
+    |> preload([:shift, swap_request: [:requester, :counterpart]])
     |> Repo.one()
   end
 
@@ -321,7 +323,7 @@ defmodule Hris.Scheduling do
     |> where([a], a.effective_from > ^date)
     |> order_by([a], asc: a.effective_from)
     |> limit(1)
-    |> preload([:shift])
+    |> preload([:shift, swap_request: [:requester, :counterpart]])
     |> Repo.one()
   end
 
@@ -330,7 +332,7 @@ defmodule Hris.Scheduling do
     ShiftAssignment
     |> where([a], a.employee_id == ^employee_id)
     |> order_by([a], desc: a.effective_from)
-    |> preload([:shift])
+    |> preload([:shift, swap_request: [:requester, :counterpart]])
     |> Repo.all()
   end
 

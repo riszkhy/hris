@@ -143,6 +143,11 @@ defmodule HrisWeb.Router do
       # bawahan snapshot yang offboardingnya berjalan, tanpa
       # jenis/rincian alasan/tugas sensitif.
       live "/atasan/offboarding", Atasan.OffboardingLive.Index, :index
+      # Tukar Shift (FR-18 Sprint 20): login wajib; karyawan hanya
+      # pengajuan/permintaan/papan departemennya, atasan hanya
+      # antrean penilaiannya, ditegakkan konteks ShiftSwaps.
+      live "/tukar-shift", TukarShiftLive, :index
+      live "/atasan/tukar-shift", Atasan.ShiftSwapLive.Index, :index
       # Appraisal Bawahan (FR-13 Sprint 15): login wajib; hanya
       # peserta yang dinilai user login + hasil terbit bawahan
       # langsung, ditegakkan access/2 konteks.
@@ -413,6 +418,18 @@ defmodule HrisWeb.Router do
         {HrisWeb.NotificationHooks, :default}
       ] do
       live "/offboarding/:id", OffboardingLive.Show, :show
+    end
+
+    # Tukar Shift HR (FR-18 Sprint 20): shift_swaps.view atau
+    # shift_swaps.manage (manage mengimplikasikan baca + batalkan
+    # + nilai slot HR tanpa atasan); mutasi di context.
+    live_session :require_shift_swaps_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, ["shift_swaps.view", "shift_swaps.manage"]}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/tukar-shift", ShiftSwapLive.Index, :index
     end
 
     live_session :require_employees_import,
