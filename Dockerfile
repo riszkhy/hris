@@ -15,8 +15,11 @@ ARG RUNNER_DEBIAN_VERSION=bookworm-slim
 # ---- Stage build ----
 FROM hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION} AS builder
 
+# ca-certificates eksplisit: installer tailwind/esbuild memverifikasi TLS
+# memakai CA store OS (:public_key.cacerts_get/0), jangan bergantung
+# pada dependensi transitif git.
 RUN apt-get update -y \
-  && apt-get install -y --no-install-recommends build-essential git \
+  && apt-get install -y --no-install-recommends build-essential git ca-certificates \
   && apt-get clean \
   && rm -f /var/lib/apt/lists/*_*
 
