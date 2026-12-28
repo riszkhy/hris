@@ -26,6 +26,18 @@ defmodule Hris.AttendanceTest do
       assert Attendance.jakarta_to_utc(~N[2026-12-14 07:10:00]) == utc
       assert Attendance.jakarta_today(~U[2026-12-14 17:30:00Z]) == ~D[2026-12-15]
     end
+
+    test "tetap jalan saat time zone database tidak tersedia (tzdata belum start saat bootstrap)" do
+      previous = Application.get_env(:elixir, :time_zone_database)
+      Application.put_env(:elixir, :time_zone_database, Hris.UnavailableTimeZoneDatabase)
+      on_exit(fn -> Application.put_env(:elixir, :time_zone_database, previous) end)
+
+      utc = ~U[2026-12-14 17:30:00Z]
+      assert Attendance.to_jakarta(utc) == ~N[2026-12-15 00:30:00]
+      assert Attendance.jakarta_today(utc) == ~D[2026-12-15]
+      assert Attendance.jakarta_to_utc(~N[2026-12-15 00:30:00]) == utc
+      assert Attendance.format_jakarta_time(utc) == "00.30"
+    end
   end
 
   describe "check-in (FR-03, UAT-02)" do

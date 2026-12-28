@@ -74,4 +74,16 @@ defmodule Hris.ReleaseBootstrapTest do
     assert user.role.slug == "system_admin"
     assert user.confirmed_at
   end
+
+  test "bootstrap tidak crash saat tzdata belum start (regresi crash boot live)" do
+    System.delete_env("BOOTSTRAP_HR_EMAIL")
+    System.delete_env("BOOTSTRAP_HR_PASSWORD")
+
+    previous = Application.get_env(:elixir, :time_zone_database)
+    Application.put_env(:elixir, :time_zone_database, Hris.UnavailableTimeZoneDatabase)
+    on_exit(fn -> Application.put_env(:elixir, :time_zone_database, previous) end)
+
+    assert :ok = Hris.Release.bootstrap()
+    assert length(Scheduling.list_shifts()) == 3
+  end
 end

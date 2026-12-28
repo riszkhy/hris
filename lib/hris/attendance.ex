@@ -48,18 +48,34 @@ defmodule Hris.Attendance do
   @doc "Waktu sekarang UTC, terpotong ke detik (sesuai `utc_datetime`)."
   def utc_now, do: DateTime.utc_now() |> DateTime.truncate(:second)
 
-  @doc "Konversi DateTime UTC ke waktu dinding Asia/Jakarta (NaiveDateTime)."
+  @doc """
+  Konversi DateTime UTC ke waktu dinding Asia/Jakarta (NaiveDateTime).
+
+  Sengaja TIDAK memakai `DateTime.add/4`: fungsi itu mengonsultasi
+  time zone database global (`Tzdata.TimeZoneDatabase` dari config),
+  yang belum start saat release eval/bootstrap boot — hasilnya
+  crash `ArgumentError :time_zone_not_found` dan situs down.
+  Jakarta offset tetap +7 tanpa DST, jadi cukup aritmetika unix.
+  """
   def to_jakarta(%DateTime{} = utc) do
-    utc
-    |> DateTime.add(@jakarta_offset_seconds, :second)
-    |> DateTime.to_naive()
+    naive =
+      utc
+      |> DateTime.to_unix(:microsecond)
+      |> Kernel.+(@jakarta_offset_seconds * 1_000_000)
+      |> DateTime.from_unix!(:microsecond)
+      |> DateTime.to_naive()
+
+    # Pertahankan presisi microsecond input (perilaku DateTime.add lama).
+    %{naive | microsecond: {elem(naive.microsecond, 0), elem(utc.microsecond, 1)}}
   end
 
   @doc "Konversi waktu dinding Asia/Jakarta (NaiveDateTime) ke DateTime UTC."
   def jakarta_to_utc(%NaiveDateTime{} = jakarta) do
     jakarta
     |> NaiveDateTime.add(-@jakarta_offset_seconds, :second)
-    |> DateTime.from_naive!("Etc/UTC")
+    # Database eksplisit UTCOnly: jangan bergantung tzdata yang
+    # mungkin belum start (lihat to_jakarta/1).
+    |> DateTime.from_naive!("Etc/UTC", Calendar.UTCOnlyTimeZoneDatabase)
     |> DateTime.truncate(:second)
   end
 
