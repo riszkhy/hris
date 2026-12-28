@@ -55,7 +55,7 @@ defmodule Hris.ShiftSwapsTest do
 
   describe "permission baru (Sprint 20)" do
     test "41 permission, HR + System Admin bawaan dapat shift_swaps.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 41
+      assert length(Authorization.permission_keys()) == 43
       assert "shift_swaps.view" in Authorization.permission_keys()
       assert "shift_swaps.manage" in Authorization.permission_keys()
 

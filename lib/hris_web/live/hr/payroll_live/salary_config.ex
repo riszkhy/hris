@@ -2,7 +2,9 @@ defmodule HrisWeb.Hr.PayrollLive.SalaryConfig do
   @moduledoc """
   Konfigurasi gaji per karyawan (FR-07), izin salary_config.manage.
   Kolom kosong = belum diisi (bukan nol); isi 0 bila komponen memang
-  tidak ada. Tidak ada angka bawaan/demo.
+  tidak ada. Tidak ada angka bawaan/demo. Sprint 22 §3.4: perubahan
+  teraudit (lama -> baru, pelaku, alasan opsional) + peringatan
+  generate ulang bila ada run draf tergenerate.
   """
   use HrisWeb, :live_view
 
@@ -30,7 +32,12 @@ defmodule HrisWeb.Hr.PayrollLive.SalaryConfig do
   end
 
   defp assign_selected(socket, nil) do
-    socket |> assign(:selected, nil) |> assign(:form, nil) |> assign(:missing_reasons, [])
+    socket
+    |> assign(:selected, nil)
+    |> assign(:form, nil)
+    |> assign(:missing_reasons, [])
+    |> assign(:history, [])
+    |> assign(:generated_draft_runs, Payroll.generated_draft_runs())
   end
 
   defp assign_selected(socket, employee) do
@@ -43,6 +50,8 @@ defmodule HrisWeb.Hr.PayrollLive.SalaryConfig do
       :missing_reasons,
       Payroll.missing_config_reasons(employee, Payroll.get_salary_config(employee.id))
     )
+    |> assign(:history, Payroll.list_salary_config_history(employee.id))
+    |> assign(:generated_draft_runs, Payroll.generated_draft_runs())
   end
 
   @impl true
@@ -51,11 +60,25 @@ defmodule HrisWeb.Hr.PayrollLive.SalaryConfig do
   end
 
   def handle_event("save", %{"salary_config" => attrs}, socket) do
-    case Payroll.upsert_salary_config(socket.assigns.selected, attrs) do
+    user = socket.assigns.current_scope.user
+    {reason, attrs} = Map.pop(attrs, "reason")
+
+    case Payroll.upsert_salary_config(socket.assigns.selected, attrs, user, reason) do
       {:ok, _config} ->
+        draft_runs = Payroll.generated_draft_runs()
+
+        message =
+          "Konfigurasi gaji tersimpan dan tercatat audit." <>
+            if(draft_runs != [],
+              do:
+                " Ada #{length(draft_runs)} run draf yang sudah digenerate — " <>
+                  "generate ulang agar perubahan terpakai (slip tidak berubah diam-diam).",
+              else: ""
+            )
+
         {:noreply,
          socket
-         |> put_flash(:info, "Konfigurasi gaji tersimpan.")
+         |> put_flash(:info, message)
          |> assign_selected(socket.assigns.selected)}
 
       {:error, changeset} ->
@@ -151,8 +174,39 @@ defmodule HrisWeb.Hr.PayrollLive.SalaryConfig do
             type="checkbox"
             label="Terdaftar BPJS program lain selain JKK/JKM (OI-08)"
           />
+          <.input
+            field={@form[:reason]}
+            type="text"
+            label="Alasan perubahan (opsional, tercatat audit)"
+          />
           <.button>Simpan Konfigurasi</.button>
         </.form>
+
+        <div
+          :if={@generated_draft_runs != []}
+          id="salary-draft-run-warning"
+          class="alert alert-warning"
+        >
+          <p>
+            Ada run draf yang sudah digenerate (gajian {Enum.map_join(
+              @generated_draft_runs,
+              ", ",
+              &Calendar.strftime(&1.payday_date, "%d/%m/%Y")
+            )}): perubahan konfigurasi baru terpakai sesudah generate ulang run itu.
+          </p>
+        </div>
+
+        <div :if={@history != []} id="salary-config-history" class="card bg-base-200 p-4">
+          <p class="font-semibold">Audit perubahan konfigurasi gaji</p>
+          <ul class="list-disc ps-5 text-sm">
+            <li :for={entry <- @history}>
+              {entry.field}: {entry.old_value || "(kosong)"} → {entry.new_value || "(kosong)"} oleh {(entry.actor &&
+                                                                                                        entry.actor.email) ||
+                "—"}
+              <span :if={entry.reason}>({entry.reason})</span>
+            </li>
+          </ul>
+        </div>
       </div>
     </Layouts.app>
     """

@@ -48,7 +48,9 @@ defmodule Hris.Payroll.Payslip do
     :tax_ptkp_amount,
     :tax_pkp,
     :tax_annual_pph21,
-    :tax_previously_withheld
+    :tax_previously_withheld,
+    :adjustment_add_total,
+    :adjustment_deduct_total
   ]
 
   @tax_methods ~w(ter_bulanan rekonsiliasi ter_harian manual_lama)
@@ -99,6 +101,8 @@ defmodule Hris.Payroll.Payslip do
     field :tax_previously_withheld, :integer
     field :tax_months_worked, :integer
     field :tax_opening_included, :boolean, default: false
+    field :adjustment_add_total, :integer, default: 0
+    field :adjustment_deduct_total, :integer, default: 0
 
     belongs_to :payroll_run, Hris.Payroll.Run
     belongs_to :employee, Hris.Employees.Employee

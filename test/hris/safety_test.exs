@@ -33,7 +33,7 @@ defmodule Hris.SafetyTest do
 
   describe "permission baru (Sprint 21)" do
     test "41 permission, k3.report semua role bawaan, k3.view/manage HR + System Admin" do
-      assert length(Authorization.permission_keys()) == 41
+      assert length(Authorization.permission_keys()) == 43
 
       for permission <- ["k3.report", "k3.view", "k3.manage"] do
         assert permission in Authorization.permission_keys()

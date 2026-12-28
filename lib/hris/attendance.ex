@@ -551,14 +551,30 @@ defmodule Hris.Attendance do
   snapshot nilai lama di koreksi). Satu transaksi.
   """
   def approve_correction(%Correction{status: "diajukan"} = correction, hr_user) do
-    if not Hris.Authorization.can?(hr_user, "attendance.correct") do
-      {:error, :unauthorized}
-    else
-      do_approve_correction(correction, hr_user)
+    cond do
+      not Hris.Authorization.can?(hr_user, "attendance.correct") ->
+        {:error, :unauthorized}
+
+      # Sprint 22 FR-20 §7.1: tidak boleh menyetujui koreksi sendiri.
+      own_correction?(correction, hr_user) ->
+        {:error, :own_correction}
+
+      true ->
+        do_approve_correction(correction, hr_user)
     end
   end
 
   def approve_correction(%Correction{}, _hr_user), do: {:error, :already_reviewed}
+
+  @doc "True bila akun user terhubung ke karyawan pemohon koreksi."
+  def own_correction?(%Correction{} = correction, %{id: user_id}) do
+    case Repo.get(Employee, correction.employee_id) do
+      %Employee{user_id: ^user_id} -> true
+      _ -> false
+    end
+  end
+
+  def own_correction?(_correction, _user), do: false
 
   defp do_approve_correction(correction, hr_user) do
     # Sprint 12 FR-10 (K2): keputusan + notifikasi pemohon satu transaksi.
@@ -664,4 +680,393 @@ defmodule Hris.Attendance do
   end
 
   def reject_correction(%Correction{}, _hr_user, _note), do: {:error, :already_reviewed}
+
+  ## Antrean koreksi massal + SLA (Sprint 22 FR-20 §7)
+
+  # SLA usulan 2x24 jam (OI-70, diterima sebagai default usulan).
+  @correction_sla_seconds 2 * 86_400
+  @bulk_correction_limit 100
+
+  def correction_sla_seconds, do: @correction_sla_seconds
+  def bulk_correction_limit, do: @bulk_correction_limit
+
+  @doc """
+  Antrean koreksi menunggu dengan filter + penanda umur/SLA +
+  pratinjau dampak per pengajuan (§7.1-7.3). Opsi: `:department_id`,
+  `:date_from`, `:date_to` (tanggal absensi), `:age`
+  (`"sla"`/`"belum_sla"`), `:search` (nama/kode), `:user` (penanda
+  koreksi sendiri), `:now`.
+
+  Mengembalikan `%{rows, summary}`; baris terlama dulu, summary
+  atas SELURUH antrean (bukan hasil filter): menunggu, melewati
+  SLA, umur terlama (hari), departemen terbanyak.
+  """
+  def correction_queue(opts \\ []) do
+    now = Keyword.get(opts, :now) || utc_now()
+    user = Keyword.get(opts, :user)
+
+    all =
+      Correction
+      |> where([c], c.status == "diajukan")
+      |> order_by([c], asc: c.inserted_at, asc: c.id)
+      |> preload(employee: [:department])
+      |> Repo.all()
+
+    rows =
+      all
+      |> Enum.filter(&correction_matches_filter?(&1, opts, now))
+      |> Enum.map(&correction_queue_row(&1, user, now))
+
+    overdue = Enum.filter(all, &(age_seconds(&1.inserted_at, now) > @correction_sla_seconds))
+
+    top_department =
+      all
+      |> Enum.group_by(fn c -> c.employee.department && c.employee.department.name end)
+      |> Enum.reject(fn {name, _} -> is_nil(name) end)
+      |> Enum.map(fn {name, list} -> {name, length(list)} end)
+      |> Enum.sort_by(fn {_name, count} -> -count end)
+      |> List.first()
+
+    %{
+      rows: rows,
+      summary: %{
+        waiting: length(all),
+        overdue_sla: length(overdue),
+        oldest_days:
+          case all do
+            [] -> 0
+            [oldest | _] -> div(age_seconds(oldest.inserted_at, now), 86_400)
+          end,
+        top_department: top_department
+      }
+    }
+  end
+
+  defp correction_matches_filter?(correction, opts, now) do
+    department_id = parse_id(Keyword.get(opts, :department_id))
+    date_from = Keyword.get(opts, :date_from)
+    date_to = Keyword.get(opts, :date_to)
+    search = Keyword.get(opts, :search)
+
+    (is_nil(department_id) or correction.employee.department_id == department_id) and
+      (is_nil(date_from) or Date.compare(correction.attendance_date, date_from) != :lt) and
+      (is_nil(date_to) or Date.compare(correction.attendance_date, date_to) != :gt) and
+      age_matches?(correction, Keyword.get(opts, :age), now) and
+      search_matches?(correction.employee, search)
+  end
+
+  defp age_matches?(correction, "sla", now),
+    do: age_seconds(correction.inserted_at, now) > @correction_sla_seconds
+
+  defp age_matches?(correction, "belum_sla", now),
+    do: age_seconds(correction.inserted_at, now) <= @correction_sla_seconds
+
+  defp age_matches?(_correction, _age, _now), do: true
+
+  defp search_matches?(_employee, search) when search in [nil, ""], do: true
+
+  defp search_matches?(employee, search) do
+    term = String.downcase(String.trim(search))
+
+    String.contains?(String.downcase(employee.name), term) or
+      String.contains?(String.downcase(employee.employee_code || ""), term)
+  end
+
+  defp parse_id(id) when is_integer(id), do: id
+
+  defp parse_id(id) when is_binary(id) do
+    case Integer.parse(id) do
+      {parsed, ""} -> parsed
+      _ -> nil
+    end
+  end
+
+  defp parse_id(_id), do: nil
+
+  defp age_seconds(%DateTime{} = inserted_at, %DateTime{} = now),
+    do: max(DateTime.diff(now, inserted_at, :second), 0)
+
+  @doc "Label umur antrean: \"<1 jam\", \"5 jam\", \"3 hari 2 jam\"."
+  def age_label(seconds) when seconds < 3_600, do: "<1 jam"
+  def age_label(seconds) when seconds < 86_400, do: "#{div(seconds, 3_600)} jam"
+
+  def age_label(seconds) do
+    days = div(seconds, 86_400)
+    hours = div(rem(seconds, 86_400), 3_600)
+    if hours > 0, do: "#{days} hari #{hours} jam", else: "#{days} hari"
+  end
+
+  defp correction_queue_row(correction, user, now) do
+    assignment =
+      Scheduling.assignment_for_employee_on(correction.employee_id, correction.attendance_date)
+
+    age = age_seconds(correction.inserted_at, now)
+
+    %{
+      correction: correction,
+      age_seconds: age,
+      age_label: age_label(age),
+      overdue_sla?: age > @correction_sla_seconds,
+      shift: assignment && assignment.shift,
+      result_status: corrected_status(correction.employee_id, correction),
+      payroll_marker: correction_payroll_marker(correction.attendance_date),
+      own?: user != nil and own_correction?(correction, user)
+    }
+  end
+
+  @doc """
+  Penanda payroll untuk tanggal koreksi (§7.2): periode run terbit
+  (slip tidak berubah, perlu penyesuaian koreksi periode lalu),
+  periode run draf yang sudah digenerate (generate ulang agar
+  terpakai), atau tidak ada.
+  """
+  def correction_payroll_marker(%Date{} = date) do
+    runs =
+      Repo.all(
+        from r in "payroll_runs",
+          where: r.period_start <= ^date and r.period_end >= ^date,
+          select: %{id: r.id, status: r.status, payday_date: r.payday_date}
+      )
+
+    published = Enum.find(runs, &(&1.status == "published"))
+
+    draft_generated =
+      Enum.find(runs, fn run ->
+        run.status == "draft" and
+          Repo.exists?(from p in "payslips", where: p.payroll_run_id == ^run.id)
+      end)
+
+    cond do
+      published ->
+        %{
+          kind: :published,
+          run_id: published.id,
+          payday_date: published.payday_date,
+          message:
+            "Periode payroll sudah terbit (gajian #{published.payday_date}) — " <>
+              "slip tidak berubah; buat penyesuaian koreksi periode lalu di run berikutnya."
+        }
+
+      draft_generated ->
+        %{
+          kind: :draft_generated,
+          run_id: draft_generated.id,
+          payday_date: draft_generated.payday_date,
+          message:
+            "Masuk periode run draf yang sudah digenerate (gajian " <>
+              "#{draft_generated.payday_date}) — generate ulang run itu agar terpakai."
+        }
+
+      true ->
+        %{kind: :none, run_id: nil, payday_date: nil, message: nil}
+    end
+  end
+
+  @doc """
+  Pratinjau dampak aksi massal atas koreksi terpilih (§7.1):
+  baris pratinjau + hitungan koreksi sendiri / periode terbit /
+  run draf tergenerate. Maks #{@bulk_correction_limit} pengajuan.
+  """
+  def preview_bulk_corrections(ids, user, now \\ utc_now()) do
+    ids = ids |> Enum.map(&parse_id/1) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    if length(ids) > @bulk_correction_limit do
+      {:error, :too_many}
+    else
+      corrections =
+        Correction
+        |> where([c], c.id in ^ids)
+        |> order_by([c], asc: c.inserted_at, asc: c.id)
+        |> preload(employee: [:department])
+        |> Repo.all()
+
+      rows = Enum.map(corrections, &correction_queue_row(&1, user, now))
+
+      {:ok,
+       %{
+         rows: rows,
+         total: length(rows),
+         own_count: Enum.count(rows, & &1.own?),
+         published_period_count: Enum.count(rows, &(&1.payroll_marker.kind == :published)),
+         draft_generated_count: Enum.count(rows, &(&1.payroll_marker.kind == :draft_generated)),
+         already_reviewed_count: Enum.count(rows, &(&1.correction.status != "diajukan"))
+       }}
+    end
+  end
+
+  @doc """
+  Setujui koreksi terpilih satu per satu dalam transaksinya sendiri
+  (§7.1): satu gagal tidak membatalkan yang lain, hasil per baris.
+  Koreksi sendiri dilewati dengan sebab; notifikasi per pengajuan.
+  """
+  def bulk_approve_corrections(ids, user) do
+    bulk_decide_corrections(ids, user, :approve, nil)
+  end
+
+  @doc "Tolak koreksi terpilih dengan alasan bersama wajib; hasil per baris."
+  def bulk_reject_corrections(ids, user, note) do
+    if is_binary(note) and String.trim(note) != "" do
+      bulk_decide_corrections(ids, user, :reject, String.trim(note))
+    else
+      {:error, :review_note_required}
+    end
+  end
+
+  defp bulk_decide_corrections(ids, user, action, note) do
+    ids = ids |> Enum.map(&parse_id/1) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    cond do
+      not Hris.Authorization.can?(user, "attendance.correct") ->
+        {:error, :unauthorized}
+
+      length(ids) > @bulk_correction_limit ->
+        {:error, :too_many}
+
+      ids == [] ->
+        {:error, :none_selected}
+
+      true ->
+        results =
+          Enum.map(ids, fn id ->
+            correction =
+              Correction
+              |> where([c], c.id == ^id)
+              |> preload(employee: [:department])
+              |> Repo.one()
+
+            bulk_decide_one(correction, id, user, action, note)
+          end)
+
+        {:ok,
+         %{
+           results: results,
+           approved: Enum.count(results, &(&1.outcome == :approved)),
+           rejected: Enum.count(results, &(&1.outcome == :rejected)),
+           skipped: Enum.count(results, &(&1.outcome in [:skipped_own, :already_reviewed])),
+           failed: Enum.count(results, &(&1.outcome == :failed))
+         }}
+    end
+  end
+
+  defp bulk_decide_one(nil, id, _user, _action, _note) do
+    %{
+      id: id,
+      employee_name: "-",
+      attendance_date: nil,
+      outcome: :failed,
+      message: "Pengajuan tidak ditemukan.",
+      payroll_marker: nil
+    }
+  end
+
+  defp bulk_decide_one(correction, _id, user, action, note) do
+    marker = correction_payroll_marker(correction.attendance_date)
+
+    base = %{
+      id: correction.id,
+      employee_name: correction.employee.name,
+      attendance_date: correction.attendance_date,
+      payroll_marker: marker
+    }
+
+    cond do
+      correction.status != "diajukan" ->
+        Map.merge(base, %{
+          outcome: :already_reviewed,
+          message: "Sudah diproses (#{Correction.status_label(correction.status)})."
+        })
+
+      action == :approve and own_correction?(correction, user) ->
+        Map.merge(base, %{
+          outcome: :skipped_own,
+          message: "Koreksi sendiri tidak boleh disetujui sendiri — dilewati."
+        })
+
+      action == :approve ->
+        case approve_correction(correction, user) do
+          {:ok, _} ->
+            Map.merge(base, %{
+              outcome: :approved,
+              message: approved_message(marker)
+            })
+
+          {:error, :already_reviewed} ->
+            Map.merge(base, %{outcome: :already_reviewed, message: "Sudah diproses orang lain."})
+
+          {:error, _other} ->
+            Map.merge(base, %{outcome: :failed, message: "Gagal menyetujui, coba lagi."})
+        end
+
+      true ->
+        case reject_correction(correction, user, note) do
+          {:ok, _} ->
+            Map.merge(base, %{outcome: :rejected, message: "Ditolak beralasan."})
+
+          {:error, :already_reviewed} ->
+            Map.merge(base, %{outcome: :already_reviewed, message: "Sudah diproses orang lain."})
+
+          {:error, _other} ->
+            Map.merge(base, %{outcome: :failed, message: "Gagal menolak, coba lagi."})
+        end
+    end
+  end
+
+  defp approved_message(%{kind: :published, message: message}),
+    do: "Disetujui. " <> message
+
+  defp approved_message(%{kind: :draft_generated, message: message}),
+    do: "Disetujui. " <> message
+
+  defp approved_message(_marker), do: "Disetujui, absensi diperbarui."
+
+  @doc """
+  Ringkasan antrean koreksi untuk panel dashboard (§7.3, gate
+  attendance.view di pemanggil): menunggu, melewati SLA, umur
+  terlama (hari).
+  """
+  def correction_queue_summary(now \\ utc_now()) do
+    %{summary: summary} = correction_queue(now: now)
+    summary
+  end
+
+  @doc """
+  Ringkasan mingguan antrean koreksi yang masih menunggu sesudah
+  pengingat ketiga (>6 hari) ke pemegang attendance.correct
+  (§7.3): hitungan + terlama, tanpa nama di email, dedupe per
+  minggu ISO, berhenti saat tidak ada yang menua.
+  """
+  def send_weekly_correction_summary(today, now \\ utc_now()) do
+    stale =
+      Repo.all(
+        from c in Correction,
+          where: c.status == "diajukan",
+          order_by: [asc: c.inserted_at]
+      )
+      |> Enum.filter(&(age_seconds(&1.inserted_at, now) > 6 * 86_400))
+
+    if stale == [] do
+      %{created: 0, skipped_duplicate: 0, skipped_inactive: 0, skipped_without_account: 0}
+    else
+      {iso_year, iso_week} = :calendar.iso_week_number(Date.to_erl(today))
+      oldest_days = div(age_seconds(hd(stale).inserted_at, now), 86_400)
+      waiting = Repo.aggregate(from(c in Correction, where: c.status == "diajukan"), :count)
+
+      body =
+        "#{length(stale)} koreksi absensi masih menunggu lebih dari 6 hari " <>
+          "(terlama #{oldest_days} hari; total antrean #{waiting}). " <>
+          "Buka antrean koreksi untuk memproses massal dari pratinjau dampak."
+
+      Events.notify_permission_holders("attendance.correct", %{
+        event_type: "correction_queue_weekly_summary",
+        category: "pengingat",
+        title: "Ringkasan mingguan antrean koreksi absensi",
+        body: body,
+        email_body: body,
+        path: "/hr/absensi",
+        entity_type: nil,
+        entity_id: nil,
+        dedupe_key: "correction_queue_weekly:#{iso_year}-W#{iso_week}"
+      })
+    end
+  end
 end

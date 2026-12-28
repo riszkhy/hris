@@ -79,6 +79,23 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         Hris.Safety.dashboard_panel(summary.today)
       end
 
+    # Panel payroll P0 (Sprint 22 FR-20): tarif kosong terdampak +
+    # run menunggu persetujuan (payroll.view), kelengkapan pajak
+    # ringkas tanpa nama (payroll.tax), koreksi melewati SLA
+    # (attendance.view).
+    payroll_panel =
+      if Hris.Authorization.can?(user, "payroll.view") or
+           Hris.Authorization.can?(user, "payroll.approve") do
+        Hris.Payroll.dashboard_panel(summary.today)
+      end
+
+    tax_panel? = Hris.Authorization.can?(user, "payroll.tax")
+
+    correction_panel =
+      if Hris.Authorization.can?(user, "attendance.view") do
+        Hris.Attendance.correction_queue_summary()
+      end
+
     {:ok,
      socket
      |> assign(:summary, summary)
@@ -89,7 +106,10 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
      |> assign(:onboarding_panel, onboarding_panel)
      |> assign(:offboarding_panel, offboarding_panel)
      |> assign(:shift_swap_panel, shift_swap_panel)
-     |> assign(:k3_panel, k3_panel)}
+     |> assign(:k3_panel, k3_panel)
+     |> assign(:payroll_panel, payroll_panel)
+     |> assign(:tax_panel?, tax_panel?)
+     |> assign(:correction_panel, correction_panel)}
   end
 
   @impl true
@@ -658,6 +678,51 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
           (berdasarkan laporan tercatat) · bulan ini: {k3_this_month_text(
             @k3_panel.this_month_by_kind
           )}
+        </p>
+      </section>
+
+      <section
+        :if={@payroll_panel}
+        id="payroll-panel"
+        class="card bg-base-200 mt-4 p-4"
+      >
+        <h2 class="text-base font-semibold">Payroll — P0</h2>
+        <p
+          :if={@payroll_panel.impact.any_missing?}
+          id="dashboard-rates-missing"
+          class="mt-1 text-sm font-medium text-error"
+        >
+          Tarif lembur belum dikonfigurasi untuk {@payroll_panel.impact.missing_requests} pengajuan disetujui periode berjalan ({@payroll_panel.impact.missing_employees} karyawan) — belum terbayar.
+          <.link navigate={~p"/hr/penggajian/tarif-lembur"} class="link">
+            Isi tarif lembur
+          </.link>
+        </p>
+        <p :if={@tax_panel?} id="dashboard-tax-counts" class="mt-1 text-sm">
+          Kelengkapan pajak: {@payroll_panel.tax_counts.missing_profile} belum ada profil, {@payroll_panel.tax_counts.opening_unconfirmed} saldo awal belum dikonfirmasi, {@payroll_panel.tax_counts.npwp_unchecked} NPWP/NIK belum dicek.
+          <.link navigate={~p"/hr/penggajian"} class="link">Buka panel pajak</.link>
+        </p>
+        <div :if={@payroll_panel.pending_approval_runs != []} id="dashboard-pending-approval">
+          <p class="mt-1 text-sm font-medium">
+            {length(@payroll_panel.pending_approval_runs)} run menunggu persetujuan pemeriksa:
+          </p>
+          <ul class="list-disc ps-5 text-sm">
+            <li :for={run <- @payroll_panel.pending_approval_runs}>
+              Gajian {Calendar.strftime(run.payday_date, "%d/%m/%Y")}
+              <.link navigate={~p"/hr/penggajian/#{run.id}"} class="link">Periksa</.link>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section
+        :if={@correction_panel}
+        id="correction-panel"
+        class="card bg-base-200 mt-4 p-4"
+      >
+        <h2 class="text-base font-semibold">Koreksi absensi</h2>
+        <p class="mt-1 text-sm">
+          {@correction_panel.waiting} menunggu · {@correction_panel.overdue_sla} melewati SLA 2×24 jam · terlama {@correction_panel.oldest_days} hari.
+          <.link navigate={~p"/hr/absensi"} class="link">Buka antrean koreksi</.link>
         </p>
       </section>
     </Layouts.app>

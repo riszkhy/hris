@@ -46,11 +46,13 @@ defmodule Hris.Overtime do
 
   ## Konfigurasi TBD (OI-05/OI-06/OI-09)
 
-  @doc "Batas akumulasi lembur per bulan dalam menit, atau nil bila belum dikonfigurasi (OI-05 TBD)."
+  @doc """
+  Batas akumulasi lembur per bulan dalam menit, atau nil bila belum
+  dikonfigurasi (OI-05 TBD). Sprint 22 §4.1: versi tarif database
+  berlaku hari pengajuan menang; env menjadi fallback.
+  """
   def monthly_cap_minutes do
-    :hris
-    |> Application.get_env(:overtime, [])
-    |> Keyword.get(:monthly_cap_minutes)
+    Hris.Payroll.resolved_overtime_rates(Attendance.jakarta_today()).monthly_cap_minutes
   end
 
   def cap_configured?, do: is_integer(monthly_cap_minutes())

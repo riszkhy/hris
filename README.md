@@ -1225,3 +1225,64 @@ hijau, assets build hijau). Status: implementasi selesai lokal
 23 Des 2026; push/deploy + verifikasi live menyusul oleh
 parent (jangan membuat laporan insiden riil palsu sebagai uji;
 pakai near-miss berlabel uji lalu ditolak beralasan).
+
+## Sprint 22 — P0 Payroll FR-20 (disetujui Riszkhy 27 Des 2026)
+
+Spesifikasi `files/spesifikasi-sprint-22-p0-payroll-hris-2026-12-26.md`
++ default usulan, urutan P0-5 → P0-1. Permission 41 → 43:
+`payroll.approve` + `payroll.rates`, migrasi hanya menyisipkan ke
+System Admin live (TIDAK ke HR — admin memberi lewat matriks bila HR
+mengisi tarif); role contoh `finance` dibuat migrasi tanpa pengguna
+(`dashboard.view`, `payroll.view`, `payroll.approve`, tanpa export
+payroll). **Sesudah deploy, sebelum run berikutnya diajukan: System
+Admin menunjuk pemeriksa** (Setting → Pengguna → role Finance, atau
+beri `payroll.approve` ke role orang kedua) dan memberi
+`payroll.rates` ke HR bila HR mengisi tarif — tanpa pemeriksa run
+terkunci di `menunggu_persetujuan`.
+
+- **Maker-checker**: run `draft → menunggu_persetujuan → disetujui →
+  published`; edit/generate/koreksi/penyesuaian terkunci sesudah
+  diajukan; maker (pembuat/penyunting terakhir) tidak bisa menyetujui
+  sendiri termasuk System Admin; penyetuju tidak menerbitkan (maker
+  boleh); tolak/tarik beralasan kembali draf; snapshot total
+  persetujuan harus sama saat terbit; perbandingan periode terbit
+  lalu + perubahan bersih terbesar; karyawan aktif tanpa slip
+  memblokir kecuali keputusan melewatkan beralasan; pemeriksa
+  approve-only melihat snapshot tanpa rincian slip. Audit
+  `salary_config_history` per field berubah.
+- **Tarif lembur di aplikasi** (`/hr/penggajian/tarif-lembur`):
+  versi efektif-tanggal + alasan wajib, versi database berlaku
+  mengalahkan env, field kosong tidak mewarisi, 0 eksplisit ≠ kosong,
+  snapshot tarif pada run + peringatan berubah sejak generate,
+  pratinjau dampak pengajuan disetujui per periode. Angka tarif
+  TIDAK dikarang — kosong tetap kosong sampai perusahaan mengisi.
+- **Penyesuaian manual bernama**: kategori rapel/bonus_insentif/
+  potongan_lain/koreksi_periode_lalu/lainnya, penambah/pengurang,
+  kena/tidak pajak (default penambah ya, pengurang tidak), alasan
+  wajib, riwayat + hapus lunak beralasan, bertahan generate ulang,
+  masuk bruto/bersih/bruto pajak (dasar BPJS tetap), koreksi periode
+  terbit via penyesuaian run berikutnya berjejak dua arah; koreksi
+  komponen slip kini wajib alasan semua field.
+- **Pajak**: saldo awal belum dikonfirmasi dibedakan dari
+  terkonfirmasi nol (`opening_confirmed_at/by`); konfirmasi nol
+  massal beralasan; impor CSV profil + saldo awal berpratinjau per
+  baris (mode skip/update, alasan batch, kolom nomor NPWP/NIK
+  ditolak seluruh berkas, profil berslip terbit tidak ditimpa);
+  template unduhan gate `payroll.tax`; ringkasan kelengkapan
+  bulanan tanpa nama di email.
+- **Koreksi absensi massal**: antrean berfilter + strip ringkasan,
+  centang maks 100, pratinjau dampak (shift, hasil status, penanda
+  periode payroll terbit/draf tergenerate, koreksi sendiri),
+  setujui/tolak massal hasil per baris, larangan menyetujui koreksi
+  sendiri, badge umur + SLA 2×24 jam, ringkasan mingguan koreksi
+  >6 hari. Panel dashboard HR: tarif kosong terdampak, kelengkapan
+  pajak, run menunggu pemeriksa, antrean koreksi. Laporan payroll:
+  kolom penyesuaian tanpa alasan + status/maker/pemeriksa.
+  Notifikasi kategori `payroll`, email tanpa nominal.
+
+Test 28 baru (konteks + LiveView, UAT-39 utuh, migrasi rollback+up
+di atas run terbit lama): `mix precommit` hijau 846 tests (baseline
+818), assets build hijau. Status: implementasi selesai lokal 27 Des
+2026; push/deploy + penunjukan pemeriksa + verifikasi live menyusul
+oleh parent/Riszkhy. OI-67–OI-71 (angka tarif, pemeriksa, saldo/NPWP
+riil) tetap keputusan perusahaan, tidak dikarang.

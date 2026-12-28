@@ -122,7 +122,7 @@ defmodule HrisWeb.Pph21TerLiveTest do
     assert has_element?(view, "#hr-pph21-detail-annual")
     assert render(view) =~ "Pengembalian PPh 21"
 
-    {:ok, _} = Payroll.publish_run(run, hr_user)
+    {:ok, _} = publish_via_approval!(run, hr_user)
 
     conn_employee = log_in_user(build_conn(), employee_user)
     {:ok, view2, html2} = live(conn_employee, ~p"/slip-gaji-saya")

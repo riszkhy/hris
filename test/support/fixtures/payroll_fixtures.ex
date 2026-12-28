@@ -87,6 +87,65 @@ defmodule Hris.PayrollFixtures do
     request
   end
 
+  @doc """
+  Terbitkan run lewat alur maker-checker Sprint 22: karyawan tanpa
+  slip diputuskan dilewatkan (data uji), maker mengajukan,
+  System Admin lain menyetujui, maker/HR menerbitkan.
+  Mengembalikan `{:ok, published}`.
+  """
+  def publish_via_approval!(run, maker \\ nil) do
+    excluded_ids = run |> Payroll.list_run_exclusions() |> Enum.map(& &1.employee_id)
+
+    for entry <- Payroll.missing_config_employees(run),
+        entry.employee.id not in excluded_ids do
+      {:ok, _} =
+        Payroll.add_run_exclusion(run, entry.employee.id, "data uji: dilewatkan", maker)
+    end
+
+    {:ok, submitted} = Payroll.submit_run(run, maker)
+    checker = Hris.EmployeesFixtures.user_with_role_fixture("system_admin")
+    {:ok, approved} = Payroll.approve_run(submitted, checker)
+    publisher = maker || Hris.EmployeesFixtures.user_with_role_fixture("hr")
+    Payroll.publish_run(approved, publisher)
+  end
+
+  @doc "User pemeriksa payroll (role custom finance contoh migrasi)."
+  def checker_user_fixture do
+    Hris.Roles.seed_builtin!()
+
+    role =
+      case Hris.Roles.get_role_by_slug("finance") do
+        nil ->
+          {:ok, role} =
+            %Hris.Accounts.Role{builtin: false}
+            |> Hris.Accounts.Role.changeset(%{name: "Finance", slug: "finance"})
+            |> Repo.insert()
+
+          for permission <- ["dashboard.view", "payroll.view", "payroll.approve"] do
+            %Hris.Accounts.RolePermission{}
+            |> Hris.Accounts.RolePermission.changeset(%{
+              role_id: role.id,
+              permission: permission
+            })
+            |> Repo.insert(on_conflict: :nothing, conflict_target: [:role_id, :permission])
+          end
+
+          role
+
+        role ->
+          role
+      end
+
+    user = Hris.AccountsFixtures.user_fixture()
+
+    {:ok, user} =
+      user
+      |> Hris.Accounts.User.role_id_changeset(%{role_id: role.id})
+      |> Repo.update()
+
+    Hris.Authorization.preload_user(user)
+  end
+
   @doc "Atur konfigurasi tarif lembur untuk satu test, pulihkan sesudahnya."
   def put_overtime_config(overrides) do
     previous = Application.get_env(:hris, :overtime, [])

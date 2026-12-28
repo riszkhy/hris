@@ -768,18 +768,35 @@ defmodule Hris.Reports do
           {"Total BPJS Perusahaan", :money, 22},
           {"PPh 21", :money, 15},
           {"Bersih", :money, 15},
+          {"Penyesuaian Penambah", :money, 20},
+          {"Penyesuaian Pengurang", :money, 20},
+          {"Baris Penyesuaian", :text, 50},
           {"Incomplete", :text, 12},
           {"Peringatan", :text, 40}
         ])
 
-      rows = Enum.map(payslips, &payroll_row/1)
+      # Sprint 22 §9: baris penyesuaian bernama di export slip
+      # (tanpa alasan), total penyesuaian, status persetujuan +
+      # maker/pemeriksa di ringkasan filter.
+      adjustments_by_employee =
+        run
+        |> Payroll.list_adjustments()
+        |> Enum.group_by(& &1.employee_id)
+
+      rows =
+        Enum.map(payslips, fn slip ->
+          payroll_row(slip, Map.get(adjustments_by_employee, slip.employee_id, []))
+        end)
+
+      maker_email = user_email(run.last_edited_by_id || run.created_by_id)
+      checker_email = user_email(run.approved_by_id)
 
       slip = %Dataset{
         key: "payroll",
         sheet_name: "Slip",
         columns: columns,
         # PDF ringkasan saja: rincian komponen hanya CSV/XLSX.
-        pdf_columns: [0, 1, 2, 4, 12, 22, 24, 25, 26],
+        pdf_columns: [0, 1, 2, 4, 12, 22, 24, 25, 29],
         rows: rows,
         total_row: payroll_total_row(rows)
       }
@@ -820,9 +837,11 @@ defmodule Hris.Reports do
            "#{Date.to_iso8601(run.period_start)}_#{Date.to_iso8601(run.period_end)}-#{status_label}",
          filter_summary:
            "Periode #{format_date_id(run.period_start)} - #{format_date_id(run.period_end)}, " <>
-             "gajian #{format_date_id(run.payday_date)}, status #{Run.status_label(run.status)}",
+             "gajian #{format_date_id(run.payday_date)}, status #{Run.status_label(run.status)}, " <>
+             "maker #{maker_email || "-"}, pemeriksa #{checker_email || "-"}",
          note:
-           "Status run: #{Run.status_label(run.status)}. PDF ringkasan; rincian komponen hanya di CSV/XLSX."
+           "Status persetujuan: #{Run.status_label(run.status)}; maker #{maker_email || "-"}; " <>
+             "pemeriksa #{checker_email || "-"}. PDF ringkasan; rincian komponen hanya di CSV/XLSX."
        }}
     end
   end
@@ -1126,7 +1145,7 @@ defmodule Hris.Reports do
   defp filter_employee_department(query, department_id),
     do: where(query, [_p, e], e.department_id == ^department_id)
 
-  defp payroll_row(%Payslip{} = slip) do
+  defp payroll_row(%Payslip{} = slip, adjustments) do
     [
       slip.employee.employee_code,
       slip.employee.name,
@@ -1154,6 +1173,12 @@ defmodule Hris.Reports do
       slip.bpjs_employer_total,
       slip.pph21_amount,
       slip.net_amount,
+      slip.adjustment_add_total,
+      slip.adjustment_deduct_total,
+      Enum.map_join(adjustments, "; ", fn adjustment ->
+        "#{adjustment.label} (#{Hris.Payroll.Adjustment.kind_label(adjustment.kind)}) " <>
+          "#{adjustment.amount}"
+      end),
       yes_no(slip.incomplete),
       Enum.join(slip.warnings || [], "; ")
     ]
@@ -1161,6 +1186,15 @@ defmodule Hris.Reports do
 
   # Baris TOTAL: jumlah kolom numerik dari baris yang ter-export
   # (sesudah filter departemen) supaya selalu cocok dengan isi file.
+  defp user_email(nil), do: nil
+
+  defp user_email(user_id) do
+    case Repo.get(Hris.Accounts.User, user_id) do
+      %Hris.Accounts.User{email: email} -> email
+      nil -> nil
+    end
+  end
+
   defp payroll_total_row([]), do: nil
 
   defp payroll_total_row(rows) do
@@ -1186,10 +1220,12 @@ defmodule Hris.Reports do
       22,
       23,
       24,
-      25
+      25,
+      26,
+      27
     ]
 
-    Enum.map(0..27, fn
+    Enum.map(0..30, fn
       1 ->
         "TOTAL"
 

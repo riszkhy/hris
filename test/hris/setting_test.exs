@@ -8,14 +8,17 @@ defmodule Hris.SettingTest do
 
   defp admin, do: user_with_role_fixture("system_admin")
 
-  test "seed bawaan idempoten: HR semua izin modul, atasan/karyawan hanya k3.report" do
+  test "seed bawaan idempoten: HR live semua izin kecuali payroll.approve + payroll.rates (Sprint 22 tidak disisipkan migrasi), atasan/karyawan hanya k3.report" do
     Roles.seed_builtin!()
     Roles.seed_builtin!()
 
     hr = Roles.get_role_by_slug!("hr")
 
+    # Sprint 22 FR-20: HR bawaan tanpa payroll.approve (maker-checker).
     assert Enum.sort(Enum.map(hr.permissions, & &1.permission)) ==
-             Enum.sort(Authorization.permission_keys())
+             Enum.sort(Authorization.permission_keys() -- ["payroll.approve", "payroll.rates"])
+
+    assert length(Authorization.permission_keys()) == 43
 
     assert Enum.map(Roles.get_role_by_slug!("atasan").permissions, & &1.permission) == [
              "k3.report"

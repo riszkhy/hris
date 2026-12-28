@@ -33,13 +33,23 @@ defmodule HrisWeb.SlipGajiSayaLive do
      |> assign(:page_title, "Slip Gaji Saya")
      |> assign(:employee, employee)
      |> assign(:payslips, payslips)
-     |> assign(:selected, selected)}
+     |> assign(:selected, selected)
+     |> assign(:adjustments, adjustments_for(selected))}
   end
 
   @impl true
   def handle_event("select_payslip", %{"id" => id}, socket) do
     selected = Payroll.get_own_published_payslip(socket.assigns.employee.id, id)
-    {:noreply, assign(socket, :selected, selected)}
+
+    {:noreply,
+     socket |> assign(:selected, selected) |> assign(:adjustments, adjustments_for(selected))}
+  end
+
+  # Baris penyesuaian bernama tampil di slip karyawan (Sprint 22 §5.1).
+  defp adjustments_for(nil), do: []
+
+  defp adjustments_for(payslip) do
+    Payroll.list_adjustments_for(payslip.payroll_run_id, payslip.employee_id)
   end
 
   defp fmt_date(date), do: Calendar.strftime(date, "%d/%m/%Y")
@@ -96,7 +106,21 @@ defmodule HrisWeb.SlipGajiSayaLive do
             <:item title="Uang makan (per hari hadir)">{rp(@selected.meal_amount)}</:item>
             <:item title="Uang transport (per hari hadir)">{rp(@selected.transport_amount)}</:item>
             <:item title="Lembur disetujui">{rp(@selected.overtime_amount)}</:item>
+            <:item
+              :for={adjustment <- @adjustments}
+              :if={adjustment.kind == "penambah"}
+              title={adjustment.label}
+            >
+              {rp(adjustment.amount)}
+            </:item>
             <:item title="Total bruto">{rp(@selected.gross_amount)}</:item>
+            <:item
+              :for={adjustment <- @adjustments}
+              :if={adjustment.kind == "pengurang"}
+              title={adjustment.label}
+            >
+              -{rp(adjustment.amount)}
+            </:item>
             <:item title="Potongan BPJS karyawan">{rp(@selected.bpjs_employee_total)}</:item>
             <:item :if={@selected.pph21_amount >= 0} title="PPh 21">
               {rp(@selected.pph21_amount)}

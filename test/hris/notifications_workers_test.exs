@@ -52,9 +52,15 @@ defmodule Hris.NotificationsWorkersTest do
     on_exit(fn -> Application.put_env(:hris, Hris.Mailer, previous) end)
   end
 
+  # Ringkasan Sprint 22 (pajak/koreksi mingguan) dikecualikan: test di
+  # berkas ini menghitung pengingat modulnya sendiri.
   defp notifications_for(user_id) do
     Repo.all(
-      from n in Notification, where: n.recipient_user_id == ^user_id, order_by: [asc: n.id]
+      from n in Notification,
+        where:
+          n.recipient_user_id == ^user_id and
+            n.event_type not in ["tax_completeness_summary", "correction_queue_weekly_summary"],
+        order_by: [asc: n.id]
     )
   end
 

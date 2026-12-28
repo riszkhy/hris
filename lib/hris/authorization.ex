@@ -36,6 +36,8 @@ defmodule Hris.Authorization do
     {"payroll.view", "Lihat penggajian", "Penggajian"},
     {"payroll.manage", "Kelola run & koreksi slip draf", "Penggajian"},
     {"payroll.publish", "Terbitkan penggajian", "Penggajian"},
+    {"payroll.approve", "Setujui/tolak periode payroll sebelum diterbitkan", "Penggajian"},
+    {"payroll.rates", "Kelola tarif lembur", "Penggajian"},
     {"salary_config.manage", "Kelola konfigurasi gaji", "Penggajian"},
     {"payroll.tax", "Lihat & kelola data pajak karyawan (PTKP, klasifikasi, NPWP, saldo awal)",
      "Penggajian"},
@@ -89,9 +91,15 @@ defmodule Hris.Authorization do
 
   def builtin_roles, do: @builtin_roles
 
-  @doc "Izin bawaan per slug role bawaan (HR setara akses HR sebelum Sprint 10)."
+  @doc """
+  Izin bawaan per slug role bawaan. Sprint 22 FR-20: HR bawaan
+  semua KECUALI `payroll.approve` (pemisahan tugas maker-checker;
+  database baru tidak mengulang HR setara System Admin). Role HR
+  live tidak dikurangi migrasi — itu keputusan System Admin di
+  matriks.
+  """
   def default_permissions("system_admin"), do: @permission_keys
-  def default_permissions("hr"), do: @permission_keys
+  def default_permissions("hr"), do: @permission_keys -- ["payroll.approve"]
   # K3 (FR-19 Sprint 21): semua karyawan/atasan boleh melapor.
   def default_permissions(slug) when slug in ["atasan", "karyawan"], do: ["k3.report"]
   def default_permissions(_slug), do: []

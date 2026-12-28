@@ -96,6 +96,15 @@ defmodule HrisWeb.PayrollLiveTest do
       assert has_element?(view, "#correction-audit")
       assert render(view) =~ "pph21_amount"
 
+      # Sprint 22 maker-checker: ajukan -> pemeriksa lain setujui -> terbitkan.
+      view |> element("#submit-run") |> render_click()
+      assert Payroll.get_run!(run.id).status == "menunggu_persetujuan"
+      assert has_element?(view, "#run-locked-note")
+
+      checker = checker_user_fixture()
+      {:ok, _approved} = Payroll.approve_run(Payroll.get_run!(run.id), checker)
+
+      {:ok, view, _html} = live(conn, ~p"/hr/penggajian/#{run}")
       view |> element("#publish-run") |> render_click()
       assert Payroll.get_run!(run.id).status == "published"
     end
@@ -138,7 +147,7 @@ defmodule HrisWeb.PayrollLiveTest do
       {:ok, view, _html} = live(conn_employee, ~p"/slip-gaji-saya")
       assert has_element?(view, "#no-payslips")
 
-      {:ok, _} = Payroll.publish_run(run, hr_user)
+      {:ok, _} = publish_via_approval!(run, hr_user)
 
       {:ok, view, html} = live(conn_employee, ~p"/slip-gaji-saya")
       assert has_element?(view, "#payslip-detail")

@@ -113,7 +113,7 @@ defmodule Hris.PayrollTest do
       assert {:ok, %{generated: 0, missing: [entry]}} = Payroll.generate_payslips(run, nil)
       assert entry.employee.id == employee.id
       assert Payroll.missing_config_employees(run) |> hd() |> Map.fetch!(:reasons) != []
-      assert {:error, :no_payslips} = Payroll.publish_run(run, nil)
+      assert {:error, :no_payslips} = Payroll.submit_run(run, nil)
     end
 
     test "nol eksplisit dianggap lengkap; nominal negatif ditolak" do
@@ -146,7 +146,7 @@ defmodule Hris.PayrollTest do
       assert slip.incomplete
       assert slip.overtime_amount == 0
       assert Enum.any?(slip.warnings, &(&1 =~ "OI-06"))
-      assert {:error, :incomplete_payslips} = Payroll.publish_run(run, nil)
+      assert {:error, :incomplete_payslips} = Payroll.submit_run(run, nil)
     end
 
     test "kelipatan libur terkonfigurasi: lembur libur dibayar kelipatan" do
@@ -296,7 +296,7 @@ defmodule Hris.PayrollTest do
       assert Payroll.list_published_payslips_for_employee(employee.id) == []
       assert Payroll.get_own_published_payslip(employee.id, slip.id) == nil
 
-      assert {:ok, published} = Payroll.publish_run(run, hr_user)
+      assert {:ok, published} = publish_via_approval!(run, hr_user)
       assert published.status == "published"
       assert [own] = Payroll.list_published_payslips_for_employee(employee.id)
       assert own.id == slip.id
@@ -311,7 +311,7 @@ defmodule Hris.PayrollTest do
       run: run,
       slip: slip
     } do
-      assert {:ok, published} = Payroll.publish_run(run, hr_user)
+      assert {:ok, published} = publish_via_approval!(run, hr_user)
       assert {:error, :published} = Payroll.generate_payslips(published, hr_user)
       assert {:error, :published} = Payroll.publish_run(published, hr_user)
 

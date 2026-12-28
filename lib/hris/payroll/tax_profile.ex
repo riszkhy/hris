@@ -35,9 +35,11 @@ defmodule Hris.Payroll.TaxProfile do
     field :opening_zakat, :integer, default: 0
     field :annual_zakat, :integer, default: 0
     field :opening_source, :string
+    field :opening_confirmed_at, :utc_datetime
 
     belongs_to :employee, Hris.Employees.Employee
     belongs_to :npwp_checked_by, Hris.Accounts.User
+    belongs_to :opening_confirmed_by, Hris.Accounts.User
     has_many :history, Hris.Payroll.TaxProfileHistory, foreign_key: :tax_profile_id
 
     timestamps(type: :utc_datetime)
@@ -91,6 +93,10 @@ defmodule Hris.Payroll.TaxProfile do
       validate_number(changeset, field, greater_than_or_equal_to: 0)
     end)
   end
+
+  @doc "True bila saldo awal sudah dikonfirmasi HR (termasuk nol eksplisit, Sprint 22 §6.1)."
+  def opening_confirmed?(%__MODULE__{opening_confirmed_at: %DateTime{}}), do: true
+  def opening_confirmed?(%__MODULE__{}), do: false
 
   @doc "True bila saldo awal tercatat (salah satu komponen bukan nol)."
   def opening_recorded?(%__MODULE__{} = profile) do

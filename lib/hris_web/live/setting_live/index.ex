@@ -702,10 +702,32 @@ defmodule HrisWeb.SettingLive.Index do
     """
   end
 
+  # Sprint 22 §3.4: tandai role pemegang kombinasi berbahaya
+  # (payroll.manage/salary_config.manage + payroll.approve).
+  # System Admin dikecualikan (selalu semua izin; maker-checker
+  # tetap melarang menyetujui run sendiri).
+  defp dangerous_payroll_combo?(%{slug: "system_admin"}), do: false
+
+  defp dangerous_payroll_combo?(role) do
+    keys = Enum.map(role.permissions, & &1.permission)
+
+    "payroll.approve" in keys and
+      ("payroll.manage" in keys or "salary_config.manage" in keys)
+  end
+
   defp peran_tab(assigns) do
     ~H"""
     <section class="mt-4">
-      <h2 class="text-lg font-semibold leading-7">Buat role custom</h2>
+      <p id="payroll-approve-note" class="text-sm opacity-70">
+        Pemisahan tugas payroll: payroll.approve (pemeriksa) sebaiknya
+        tidak satu role dengan payroll.manage/salary_config.manage
+        (maker). Pemeriksa tanpa payroll.view hanya melihat snapshot
+        total + perbandingan, bukan rincian slip — pasangkan
+        payroll.view bila Finance perlu rincian. Role contoh Finance
+        (dashboard.view, payroll.view, payroll.approve) dibuat migrasi
+        tanpa pengguna; pasang orangnya lewat tab Pengguna.
+      </p>
+      <h2 class="mt-3 text-lg font-semibold leading-7">Buat role custom</h2>
       <.form
         for={%{}}
         as={:role}
@@ -731,6 +753,13 @@ defmodule HrisWeb.SettingLive.Index do
           :if={role.builtin}
           class="badge badge-neutral h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
         >bawaan</span>
+        <span
+          :if={dangerous_payroll_combo?(role)}
+          id={"dangerous-payroll-combo-#{role.id}"}
+          class="badge badge-error h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+        >
+          Kombinasi berbahaya: pembuat + pemeriksa payroll satu role
+        </span>
         <.button
           :if={!role.builtin}
           class="btn btn-error btn-outline btn-sm ms-auto min-h-11"

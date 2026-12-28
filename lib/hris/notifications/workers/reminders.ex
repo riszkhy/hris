@@ -124,6 +124,12 @@ defmodule Hris.Notifications.Workers.Reminders do
         today |> Hris.Offboarding.send_overdue_summary() |> stringify_counts(),
       "shift_swaps" => today |> Hris.ShiftSwaps.run_daily(now) |> stringify_counts(),
       "k3" => Hris.Safety.send_reminders(today, now) |> stringify_counts(),
+      # Sprint 22 FR-20: kelengkapan pajak (§6.3) + ringkasan
+      # mingguan koreksi menua sesudah pengingat ketiga (§7.3).
+      "tax_completeness" =>
+        today |> Hris.Payroll.send_tax_completeness_summary() |> stringify_counts(),
+      "correction_weekly_summary" =>
+        Attendance.send_weekly_correction_summary(today, now) |> stringify_counts(),
       "retention_deleted" => retention(today, now)
     }
 

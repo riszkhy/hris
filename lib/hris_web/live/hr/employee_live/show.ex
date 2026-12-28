@@ -112,8 +112,11 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
   def handle_event("save_tax_profile", %{"tax_profile" => params}, socket) do
     user = socket.assigns.current_scope.user
     {reason, attrs} = Map.pop(params, "reason")
+    {confirm_opening, attrs} = Map.pop(attrs, "confirm_opening")
 
-    case Payroll.upsert_tax_profile(socket.assigns.employee, attrs, user, reason) do
+    case Payroll.upsert_tax_profile(socket.assigns.employee, attrs, user, reason,
+           confirm_opening: confirm_opening in ["true", "1", true]
+         ) do
       {:ok, profile} ->
         {:noreply,
          socket
@@ -171,6 +174,11 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
         "opening_zakat" => (profile && profile.opening_zakat) || 0,
         "annual_zakat" => (profile && profile.annual_zakat) || 0,
         "opening_source" => (profile && profile.opening_source) || "",
+        "confirm_opening" =>
+          if(profile && Hris.Payroll.TaxProfile.opening_confirmed?(profile),
+            do: "true",
+            else: "false"
+          ),
         "reason" => ""
       },
       as: :tax_profile
@@ -276,6 +284,21 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
               <span :if={profile.npwp_checked_on}>
                 (dicek {fmt_date(profile.npwp_checked_on)})
               </span>
+            </p>
+            <p
+              :if={not Hris.Payroll.TaxProfile.opening_confirmed?(profile)}
+              class="font-medium text-warning"
+            >
+              Saldo awal belum dikonfirmasi (angka 0 belum berarti mulai dari nol).
+            </p>
+            <p :if={Hris.Payroll.TaxProfile.opening_confirmed?(profile)}>
+              Saldo awal terkonfirmasi
+              <span :if={profile.opening_confirmed_at}>
+                pada {Calendar.strftime(profile.opening_confirmed_at, "%d/%m/%Y")}
+              </span>
+              <span :if={profile.opening_confirmed_by}>
+                oleh {profile.opening_confirmed_by.email}
+              </span>.
             </p>
             <p :if={Hris.Payroll.TaxProfile.opening_recorded?(profile)}>
               Saldo awal: bruto {Payroll.format_rupiah(profile.opening_gross)},
@@ -388,6 +411,11 @@ defmodule HrisWeb.Hr.EmployeeLive.Show do
             field={@tax_form[:reason]}
             type="text"
             label="Alasan (wajib untuk saldo awal / koreksi sesudah slip terbit)"
+          />
+          <.input
+            field={@tax_form[:confirm_opening]}
+            type="checkbox"
+            label="Saldo awal di atas sudah dikonfirmasi (termasuk bila nol = memang mulai dari nol)"
           />
           <.button>Simpan Data Pajak</.button>
         </.form>

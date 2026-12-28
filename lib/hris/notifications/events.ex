@@ -400,15 +400,23 @@ defmodule Hris.Notifications.Events do
     |> Notifications.merge_results()
   end
 
-  @doc "P2: pengingat cut-off ke pemegang `payroll.manage`, dedupe per tanggal gajian."
-  def payroll_cutoff(period, draft_paydays) do
+  @doc """
+  P2: pengingat cut-off ke pemegang `payroll.manage`, dedupe per
+  tanggal gajian. Sprint 22 §4.2/§6.3: `opts[:extra_lines]`
+  (tarif lembur kosong terdampak, kelengkapan pajak) ikut isi
+  tanpa nominal; penerima tambahan `opts[:extra_permissions]`.
+  """
+  def payroll_cutoff(period, draft_paydays, opts \\ []) do
     draft_text =
       case draft_paydays do
         [] -> "Tidak ada run draf yang menunggu."
         _ -> "#{length(draft_paydays)} run draf menunggu generate/koreksi/terbit."
       end
 
-    notify_permission_holders("payroll.manage", %{
+    extra = Keyword.get(opts, :extra_lines, [])
+    extra_text = if extra == [], do: "", else: " " <> Enum.join(extra, " ")
+
+    attrs = %{
       event_type: "payroll_cutoff",
       category: "pengingat",
       title: "Pengingat cut-off payroll",
@@ -416,12 +424,133 @@ defmodule Hris.Notifications.Events do
         "Jendela koreksi payroll dibuka: periode cut-off " <>
           "#{Templates.format_date(period.period_start)} s.d. " <>
           "#{Templates.format_date(period.period_end)}, gajian " <>
-          "#{Templates.format_date(period.payday_date)}. #{draft_text}",
+          "#{Templates.format_date(period.payday_date)}. #{draft_text}#{extra_text}",
       path: "/hr/penggajian",
       entity_type: "payroll_run",
       entity_id: nil,
       dedupe_key: "payroll_cutoff:#{period.payday_date}"
+    }
+
+    results =
+      Enum.map(["payroll.manage" | Keyword.get(opts, :extra_permissions, [])], fn permission ->
+        notify_permission_holders(permission, attrs)
+      end)
+
+    Notifications.merge_results(results)
+  end
+
+  ## Payroll maker-checker + tarif (Sprint 22 FR-20 §8, kategori payroll)
+  # Email tidak pernah memuat nominal gaji/penyesuaian/tarif;
+  # alasan penolakan hanya in-app.
+
+  @doc "Run diajukan -> pemegang payroll.approve (bukan maker/pengaju)."
+  def payroll_run_submitted(run, actor_user_id) do
+    notify_permission_holders(
+      "payroll.approve",
+      %{
+        event_type: "payroll_run_submitted",
+        category: "payroll",
+        title: "Payroll menunggu persetujuan Anda",
+        body:
+          "Periode payroll gajian #{Templates.format_date(run.payday_date)} " <>
+            "diajukan untuk persetujuan. Periksa snapshot total + perbandingan " <>
+            "periode lalu sebelum menyetujui.",
+        email_body:
+          "Ada periode payroll yang menunggu persetujuan Anda. " <>
+            "Buka halaman Penggajian untuk memeriksanya.",
+        path: "/hr/penggajian/#{run.id}",
+        entity_type: "payroll_run",
+        entity_id: run.id,
+        dedupe_key: "payroll_run_submitted:#{run.id}:#{run.submitted_at}"
+      },
+      exclude_user_ids: [actor_user_id]
+    )
+  end
+
+  @doc "Run disetujui -> maker + pemegang payroll.manage."
+  def payroll_run_approved(run, actor_user_id) do
+    payroll_decision_notify(run, actor_user_id, %{
+      event_type: "payroll_run_approved",
+      title: "Payroll disetujui pemeriksa",
+      body:
+        "Periode payroll gajian #{Templates.format_date(run.payday_date)} " <>
+          "disetujui pemeriksa dan siap diterbitkan (penyetuju tidak menerbitkan).",
+      dedupe_key: "payroll_run_approved:#{run.id}:#{run.approved_at}"
     })
+  end
+
+  @doc "Run ditolak -> maker + payroll.manage; alasan di in-app saja."
+  def payroll_run_rejected(run, actor_user_id, reason) do
+    payroll_decision_notify(run, actor_user_id, %{
+      event_type: "payroll_run_rejected",
+      title: "Payroll ditolak pemeriksa, kembali draf",
+      body:
+        "Periode payroll gajian #{Templates.format_date(run.payday_date)} " <>
+          "ditolak pemeriksa dan kembali draf. Alasan: #{reason}",
+      email_body:
+        "Ada periode payroll yang ditolak pemeriksa dan kembali draf. " <>
+          "Buka halaman Penggajian untuk melihat alasannya.",
+      dedupe_key: "payroll_run_rejected:#{run.id}:#{System.unique_integer([:positive])}"
+    })
+  end
+
+  defp payroll_decision_notify(run, actor_user_id, attrs) do
+    attrs =
+      Map.merge(
+        %{
+          category: "payroll",
+          email_body:
+            "Ada keputusan pemeriksa atas periode payroll. " <>
+              "Buka halaman Penggajian untuk melihatnya.",
+          path: "/hr/penggajian/#{run.id}",
+          entity_type: "payroll_run",
+          entity_id: run.id
+        },
+        attrs
+      )
+
+    maker_ids =
+      [run.created_by_id, run.last_edited_by_id]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> Enum.reject(&(&1 == actor_user_id))
+
+    {:ok, maker_result} = Notifications.notify(maker_ids, attrs)
+
+    manage_result =
+      notify_permission_holders("payroll.manage", attrs, exclude_user_ids: [actor_user_id])
+
+    Notifications.merge_results([
+      Map.put(maker_result, :skipped_without_account, 0),
+      manage_result
+    ])
+  end
+
+  @doc "Versi tarif lembur baru -> payroll.approve + payroll.manage, tanpa nominal."
+  def payroll_rates_changed(config, actor_user_id) do
+    attrs = %{
+      event_type: "payroll_rates_changed",
+      category: "payroll",
+      title: "Tarif lembur versi baru",
+      body:
+        "Tarif lembur versi baru berlaku mulai " <>
+          "#{Templates.format_date(config.effective_from)} (alasan: #{config.reason}). " <>
+          "Periksa di layar Tarif Lembur sebelum run berikutnya.",
+      email_body:
+        "Tarif lembur versi baru ditambahkan. Buka layar Tarif Lembur " <>
+          "di halaman Penggajian untuk memeriksanya.",
+      path: "/hr/penggajian/tarif-lembur",
+      entity_type: "overtime_rate_config",
+      entity_id: config.id,
+      dedupe_key: "payroll_rates_changed:#{config.id}"
+    }
+
+    results =
+      Enum.map(["payroll.approve", "payroll.manage"], fn permission ->
+        notify_permission_holders(permission, attrs, exclude_user_ids: [actor_user_id])
+      end)
+
+    Notifications.merge_results(results)
   end
 
   ## Resolusi penerima antrean (dipakai pengingat antrean §7.5)

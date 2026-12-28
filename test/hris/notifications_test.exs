@@ -489,7 +489,7 @@ defmodule Hris.NotificationsTest do
       {:ok, %{generated: generated}} = Payroll.generate_payslips(run, hr_user)
       assert generated >= 2
 
-      assert {:ok, published} = Payroll.publish_run(run, hr_user)
+      assert {:ok, published} = publish_via_approval!(run, hr_user)
       assert published.status == "published"
 
       assert [notification] = notifications_for(owner_user.id)

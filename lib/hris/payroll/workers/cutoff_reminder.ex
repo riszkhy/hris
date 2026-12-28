@@ -38,7 +38,49 @@ defmodule Hris.Payroll.Workers.CutoffReminder do
           select: r.payday_date
       )
 
-    notified = Events.payroll_cutoff(period, draft_runs)
+    # Sprint 22 §4.2/§6.3: tarif kosong terdampak + kelengkapan
+    # pajak ikut pengingat cut-off (tanpa nominal), ke
+    # payroll.manage + payroll.rates.
+    impact = Payroll.overtime_impact(period.period_start, period.period_end)
+    completeness = Payroll.tax_completeness(period.payday_date.year)
+
+    extra_lines =
+      []
+      |> then(fn lines ->
+        if impact.any_missing? do
+          lines ++
+            [
+              "Tarif lembur belum dikonfigurasi untuk #{impact.missing_requests} " <>
+                "pengajuan disetujui (#{impact.missing_employees} karyawan) periode ini; " <>
+                "isi di layar Tarif Lembur."
+            ]
+        else
+          lines
+        end
+      end)
+      |> then(fn lines ->
+        tax_total =
+          length(completeness.missing_profile) +
+            length(completeness.opening_unconfirmed) +
+            length(completeness.npwp_unchecked)
+
+        if tax_total > 0 do
+          lines ++
+            [
+              "Kelengkapan pajak: #{length(completeness.missing_profile)} belum ada " <>
+                "profil, #{length(completeness.opening_unconfirmed)} saldo awal belum " <>
+                "dikonfirmasi, #{length(completeness.npwp_unchecked)} NPWP/NIK belum dicek."
+            ]
+        else
+          lines
+        end
+      end)
+
+    notified =
+      Events.payroll_cutoff(period, draft_runs,
+        extra_lines: extra_lines,
+        extra_permissions: ["payroll.rates"]
+      )
 
     Logger.info(
       "Pengingat cut-off payroll: periode #{period.period_start} s.d. #{period.period_end}, " <>

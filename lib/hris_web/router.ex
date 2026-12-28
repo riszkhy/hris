@@ -301,13 +301,17 @@ defmodule HrisWeb.Router do
       live "/penggajian/konfigurasi-gaji", PayrollLive.SalaryConfig, :index
     end
 
+    # Sprint 22 FR-20: payroll.view ATAU payroll.approve (pemeriksa
+    # tanpa payroll.view hanya melihat snapshot total + perbandingan
+    # di detail run, rincian slip tetap gate payroll.view di layar).
     live_session :require_payroll_view,
       on_mount: [
         {HrisWeb.UserAuth, :require_authenticated},
-        {HrisWeb.UserAuth, {:require_permission, "payroll.view"}},
+        {HrisWeb.UserAuth, {:require_permission, ["payroll.view", "payroll.approve"]}},
         {HrisWeb.NotificationHooks, :default}
       ] do
       live "/penggajian", PayrollLive.Index, :index
+      live "/penggajian/tarif-lembur", PayrollLive.OvertimeRates, :index
       live "/penggajian/:id", PayrollLive.Show, :show
     end
 
@@ -480,6 +484,7 @@ defmodule HrisWeb.Router do
     pipe_through [:browser, :require_authenticated_user]
 
     get "/impor-karyawan/template", EmployeeImportController, :template
+    get "/penggajian/template-impor-pajak", TaxImportController, :template
     get "/laporan/:report", ReportExportController, :download
   end
 

@@ -19,15 +19,21 @@ defmodule Hris.DocumentsTest do
 
   defp hr_user, do: user_with_role_fixture("hr")
 
+  # Ringkasan Sprint 22 (pajak/koreksi mingguan) dikecualikan: test di
+  # berkas ini menghitung pengingat modulnya sendiri.
   defp notifications_for(user_id) do
     Repo.all(
-      from n in Notification, where: n.recipient_user_id == ^user_id, order_by: [asc: n.id]
+      from n in Notification,
+        where:
+          n.recipient_user_id == ^user_id and
+            n.event_type not in ["tax_completeness_summary", "correction_queue_weekly_summary"],
+        order_by: [asc: n.id]
     )
   end
 
   describe "permission baru (Sprint 13)" do
     test "24 permission, HR + System Admin bawaan dapat documents.view/manage, lain tidak" do
-      assert length(Authorization.permission_keys()) == 41
+      assert length(Authorization.permission_keys()) == 43
       assert "documents.view" in Authorization.permission_keys()
       assert "documents.manage" in Authorization.permission_keys()
 

@@ -161,7 +161,7 @@ defmodule Hris.Pph21TerTest do
       assert slip.incomplete
       assert is_nil(slip.pph21_method)
       assert Enum.any?(slip.warnings, &(&1 =~ "status PTKP belum diisi"))
-      assert {:error, :incomplete_payslips} = Payroll.publish_run(run, nil)
+      assert {:error, :incomplete_payslips} = Payroll.submit_run(run, nil)
 
       completeness = Payroll.tax_completeness(2026)
       assert employee.id in Enum.map(completeness.missing_profile, & &1.id)
@@ -223,7 +223,7 @@ defmodule Hris.Pph21TerTest do
       salary_config_fixture(employee)
       run = generate!(2026, 11)
       slip = slip_for(run, employee)
-      assert {:ok, _} = Payroll.publish_run(run, nil)
+      assert {:ok, _} = publish_via_approval!(run, nil)
 
       assert {:error, :correction_reason_required} =
                Payroll.upsert_tax_profile(
@@ -310,7 +310,7 @@ defmodule Hris.Pph21TerTest do
       slip = slip_for(run, employee)
       assert slip.incomplete
       assert slip.pph21_method == "ter_harian"
-      assert {:error, :incomplete_payslips} = Payroll.publish_run(run, nil)
+      assert {:error, :incomplete_payslips} = Payroll.submit_run(run, nil)
     end
   end
 
@@ -362,7 +362,7 @@ defmodule Hris.Pph21TerTest do
       assert slip.tax_months_worked == 12
       assert slip.tax_opening_included
       assert slip.pph21_amount == 515_000
-      assert {:ok, _} = Payroll.publish_run(run, nil)
+      assert {:ok, _} = publish_via_approval!(run, nil)
     end
 
     test "Desember kelebihan potong: pengembalian menambah bersih, publish bisa" do
@@ -373,7 +373,7 @@ defmodule Hris.Pph21TerTest do
       assert slip.pph21_amount == 2_715_000 - 3_000_000
       assert slip.net_amount == slip.gross_amount - slip.bpjs_employee_total - slip.pph21_amount
       assert slip.net_amount > slip.gross_amount
-      assert {:ok, _} = Payroll.publish_run(run, nil)
+      assert {:ok, _} = publish_via_approval!(run, nil)
     end
 
     test "bulan berhenti ditandai HR; lepas penanda kembali TER; Desember tidak bisa dilepas" do
@@ -476,7 +476,7 @@ defmodule Hris.Pph21TerTest do
 
   describe "permission + migrasi (§8-§9)" do
     test "41 permission (38 + 3 K3 Sprint 21), payroll.tax bawaan HR + System Admin saja" do
-      assert length(Authorization.permission_keys()) == 41
+      assert length(Authorization.permission_keys()) == 43
       assert "payroll.tax" in Authorization.permission_keys()
       assert Payroll.can_tax?(user_with_role_fixture("hr"))
       assert Payroll.can_tax?(user_with_role_fixture("system_admin"))
@@ -600,7 +600,7 @@ defmodule Hris.Pph21TerTest do
       attendance_days_fixture(harian, Enum.map(1..20, &Date.new!(2026, 12, &1)))
 
       run = generate!(2026, 12)
-      assert {:ok, _} = Payroll.publish_run(run, nil)
+      assert {:ok, _} = publish_via_approval!(run, nil)
 
       assert Reports.permission_for("pph21") == "reports.export_payroll"
 
