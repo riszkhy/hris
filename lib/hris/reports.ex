@@ -19,6 +19,7 @@ defmodule Hris.Reports do
   alias Hris.{
     Appraisal,
     Attendance,
+    Bpjs,
     Employees,
     Leave,
     Overtime,
@@ -28,6 +29,7 @@ defmodule Hris.Reports do
     Recruitment,
     Safety,
     ShiftSwaps,
+    Thr,
     Repo,
     Training
   }
@@ -42,7 +44,7 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll pph21 karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3)
+  @report_keys ~w(absensi lembur cuti payroll pph21 bpjs thr karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
@@ -50,6 +52,12 @@ defmodule Hris.Reports do
     "lembur" => %{"pengajuan" => "lembur", "ringkasan" => "lembur_ringkasan"},
     "cuti" => %{"pengajuan" => "cuti", "saldo" => "cuti_saldo"},
     "payroll" => %{"slip" => "payroll", "belum_ada_slip" => "payroll_belum_ada_slip"},
+    "bpjs" => %{"ringkasan" => "bpjs_ringkasan", "karyawan" => "bpjs"},
+    "thr" => %{
+      "karyawan" => "thr",
+      "ringkasan" => "thr_ringkasan",
+      "belum_berhak" => "thr_belum_berhak"
+    },
     "pph21" => %{
       "rekap" => "pph21",
       "bpmp" => "pph21_bpmp",
@@ -87,6 +95,8 @@ defmodule Hris.Reports do
     "cuti" => "Laporan Cuti",
     "payroll" => "Laporan Payroll",
     "pph21" => "Laporan PPh 21 (TER)",
+    "bpjs" => "Rekap BPJS",
+    "thr" => "Laporan THR",
     "karyawan" => "Laporan Data Karyawan",
     "harian21" => "Laporan Pemantauan Harian 21 Hari",
     "rekrutmen" => "Laporan Rekrutmen",
@@ -104,6 +114,8 @@ defmodule Hris.Reports do
     "cuti" => :landscape,
     "payroll" => :landscape,
     "pph21" => :landscape,
+    "bpjs" => :landscape,
+    "thr" => :landscape,
     "karyawan" => :portrait,
     "harian21" => :portrait,
     "rekrutmen" => :landscape,
@@ -121,6 +133,8 @@ defmodule Hris.Reports do
     "cuti" => "/hr/cuti",
     "payroll" => "/hr/penggajian",
     "pph21" => "/hr/penggajian",
+    "bpjs" => "/hr/penggajian/rekap-bpjs",
+    "thr" => "/hr/penggajian/thr",
     "karyawan" => "/hr/karyawan",
     "harian21" => "/hr/harian-21",
     "rekrutmen" => "/hr/rekrutmen",
@@ -144,6 +158,12 @@ defmodule Hris.Reports do
   # PPh 21 (Sprint 19 FR-17): nominal pajak setara payroll,
   # permission yang sama, bukan reports.export biasa.
   def permission_for("pph21"), do: "reports.export_payroll"
+  # Rekap BPJS (Sprint 23 FR-23): memuat dasar upah, permission
+  # yang sama dengan payroll.
+  def permission_for("bpjs"), do: "reports.export_payroll"
+  # Laporan THR (Sprint 23 FR-22): memuat dasar upah + nominal THR,
+  # permission yang sama dengan payroll.
+  def permission_for("thr"), do: "reports.export_payroll"
   # Appraisal memuat nilai: permission export tersendiri setara
   # payroll, tidak cukup reports.export biasa (Sprint 15 §11.2).
   def permission_for("appraisal"), do: "reports.export_appraisal"
@@ -195,7 +215,7 @@ defmodule Hris.Reports do
         {:error, "Format laporan tidak dikenal. Pilih CSV, XLSX, atau PDF."}
 
       true ->
-        with {:ok, built} <- build_datasets(report, params),
+        with {:ok, built} <- build_datasets(report, params, actor),
              {:ok, datasets} <-
                select_datasets(report, format, params["dataset"], built.datasets),
              :ok <- check_row_limit(datasets) do
@@ -312,6 +332,18 @@ defmodule Hris.Reports do
     {:ok, Enum.filter(datasets, &(&1.key == "pph21"))}
   end
 
+  # PDF rekap BPJS hanya ringkasan per lembaga; rincian per
+  # karyawan hanya CSV/XLSX (Sprint 23 FR-23 §5.2).
+  defp select_datasets("bpjs", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key == "bpjs_ringkasan"))}
+  end
+
+  # PDF laporan THR hanya ringkasan run; rincian per karyawan +
+  # belum berhak hanya CSV/XLSX (FR-22 §9).
+  defp select_datasets("thr", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key == "thr_ringkasan"))}
+  end
+
   defp select_datasets(_report, _format, _dataset_param, datasets), do: {:ok, datasets}
 
   defp check_row_limit(datasets) do
@@ -369,20 +401,22 @@ defmodule Hris.Reports do
 
   ## Pembentuk dataset per laporan
 
-  defp build_datasets("absensi", params), do: build_absensi(params)
-  defp build_datasets("lembur", params), do: build_lembur(params)
-  defp build_datasets("cuti", params), do: build_cuti(params)
-  defp build_datasets("payroll", params), do: build_payroll(params)
-  defp build_datasets("pph21", params), do: build_pph21(params)
-  defp build_datasets("karyawan", params), do: build_karyawan(params)
-  defp build_datasets("harian21", params), do: build_harian21(params)
-  defp build_datasets("rekrutmen", params), do: build_rekrutmen(params)
-  defp build_datasets("appraisal", params), do: build_appraisal(params)
-  defp build_datasets("pelatihan", params), do: build_pelatihan(params)
-  defp build_datasets("onboarding", params), do: build_onboarding(params)
-  defp build_datasets("offboarding", params), do: build_offboarding(params)
-  defp build_datasets("tukar_shift", params), do: build_tukar_shift(params)
-  defp build_datasets("k3", params), do: build_k3(params)
+  defp build_datasets("absensi", params, _actor), do: build_absensi(params)
+  defp build_datasets("lembur", params, _actor), do: build_lembur(params)
+  defp build_datasets("cuti", params, actor), do: build_cuti(params, actor)
+  defp build_datasets("payroll", params, _actor), do: build_payroll(params)
+  defp build_datasets("pph21", params, _actor), do: build_pph21(params)
+  defp build_datasets("bpjs", params, _actor), do: build_bpjs(params)
+  defp build_datasets("thr", params, _actor), do: build_thr(params)
+  defp build_datasets("karyawan", params, _actor), do: build_karyawan(params)
+  defp build_datasets("harian21", params, _actor), do: build_harian21(params)
+  defp build_datasets("rekrutmen", params, _actor), do: build_rekrutmen(params)
+  defp build_datasets("appraisal", params, _actor), do: build_appraisal(params)
+  defp build_datasets("pelatihan", params, _actor), do: build_pelatihan(params)
+  defp build_datasets("onboarding", params, _actor), do: build_onboarding(params)
+  defp build_datasets("offboarding", params, _actor), do: build_offboarding(params)
+  defp build_datasets("tukar_shift", params, _actor), do: build_tukar_shift(params)
+  defp build_datasets("k3", params, _actor), do: build_k3(params)
 
   defp build_absensi(params) do
     today = Attendance.jakarta_today()
@@ -419,9 +453,10 @@ defmodule Hris.Reports do
             {"Status", :text, 14},
             {"Status GPS", :text, 30},
             {"Dikoreksi HR", :text, 13},
-            {"Ada Selfie", :text, 11}
+            {"Ada Selfie", :text, 11},
+            {"Penanda", :text, 14}
           ]),
-        rows: Enum.map(records, &absensi_row/1)
+        rows: absensi_rows(records, date_from, date_to, department_id, status, params["search"])
       }
 
       {:ok,
@@ -442,7 +477,66 @@ defmodule Hris.Reports do
     end
   end
 
-  defp absensi_row(%AttendanceRecord{} = record) do
+  # FR-21 §3.1: hari cuti khusus disetujui ditandai netral
+  # "Cuti khusus" (tanpa jenis persis), termasuk hari tanpa baris
+  # absensi, supaya tidak terbaca alpha/hilang.
+  defp absensi_rows(records, date_from, date_to, department_id, status, search) do
+    special =
+      Leave.approved_special_in_range(date_from, date_to, department_id: department_id)
+      |> Enum.filter(fn request ->
+        term = String.trim(to_string(search || ""))
+
+        term == "" or
+          String.contains?(String.downcase(request.employee.name), String.downcase(term)) or
+          String.contains?(request.employee.employee_code, term)
+      end)
+
+    special_days =
+      MapSet.new(
+        Enum.flat_map(special, fn request ->
+          from = Enum.max([request.start_date, date_from], Date)
+          to = Enum.min([request.end_date, date_to], Date)
+          Enum.map(Date.range(from, to), &{request.employee_id, &1})
+        end)
+      )
+
+    attendance_days = MapSet.new(Enum.map(records, &{&1.employee_id, &1.attendance_date}))
+
+    marker_rows =
+      if status do
+        []
+      else
+        Enum.flat_map(special, fn request ->
+          from = Enum.max([request.start_date, date_from], Date)
+          to = Enum.min([request.end_date, date_to], Date)
+
+          from
+          |> Date.range(to)
+          |> Enum.reject(&MapSet.member?(attendance_days, {request.employee_id, &1}))
+          |> Enum.map(fn date ->
+            [
+              request.employee.employee_code,
+              request.employee.name,
+              department_name(request.employee),
+              date,
+              nil,
+              nil,
+              nil,
+              "Cuti khusus",
+              nil,
+              "Tidak",
+              "Tidak",
+              "Cuti khusus"
+            ]
+          end)
+        end)
+      end
+
+    (Enum.map(records, &absensi_row(&1, special_days)) ++ marker_rows)
+    |> Enum.sort_by(fn row -> {Date.to_erl(Enum.at(row, 3)), Enum.at(row, 1)} end)
+  end
+
+  defp absensi_row(%AttendanceRecord{} = record, special_days) do
     [
       record.employee.employee_code,
       record.employee.name,
@@ -454,7 +548,10 @@ defmodule Hris.Reports do
       AttendanceRecord.status_label(record.status),
       AttendanceRecord.gps_status_label(record.gps_status),
       yes_no(record.corrected_at != nil),
-      yes_no(record.selfie_key not in [nil, ""])
+      yes_no(record.selfie_key not in [nil, ""]),
+      if(MapSet.member?(special_days, {record.employee_id, record.attendance_date}),
+        do: "Cuti khusus"
+      )
     ]
   end
 
@@ -570,7 +667,7 @@ defmodule Hris.Reports do
     ]
   end
 
-  defp build_cuti(params) do
+  defp build_cuti(params, actor) do
     today = Attendance.jakarta_today()
 
     with {:ok, date_from} <- parse_optional_date(params["date_from"], "Tanggal mulai"),
@@ -580,11 +677,15 @@ defmodule Hris.Reports do
          {:ok, status} <-
            parse_choice(
              params["status"],
-             ~w(menunggu_atasan menunggu_hr disetujui ditolak),
+             ~w(menunggu_atasan menunggu_hr disetujui ditolak dibatalkan),
              "Status cuti"
            ),
          {:ok, leave_type} <-
-           parse_choice(params["leave_type"], ~w(tahunan sakit izin_mendadak), "Jenis cuti"),
+           parse_choice(
+             params["leave_type"],
+             ~w(tahunan sakit izin_mendadak khusus) ++ LeaveRequest.special_types(),
+             "Jenis cuti"
+           ),
          {:ok, year} <- parse_year(params["year"], today.year) do
       requests =
         Leave.list_requests(
@@ -623,7 +724,11 @@ defmodule Hris.Reports do
             {"Alasan Penolakan", :text, 34}
           ]),
         pdf_columns: [0, 1, 2, 3, 4, 5, 6, 7, 14, 15],
-        rows: Enum.map(requests, &cuti_row/1)
+        rows:
+          Enum.map(
+            requests,
+            &cuti_row(&1, Hris.Authorization.can?(actor, "leave.view"))
+          )
       }
 
       saldo = %Dataset{
@@ -668,12 +773,19 @@ defmodule Hris.Reports do
     end
   end
 
-  defp cuti_row(%LeaveRequest{} = request) do
+  # FR-21 §3.5: tanpa leave.view, jenis khusus tampil gabungan
+  # "Cuti khusus" dan alasan bebas disembunyikan.
+  defp cuti_row(%LeaveRequest{} = request, can_view_leave?) do
+    special? = LeaveRequest.special?(request.leave_type)
+
     [
       request.employee.employee_code,
       request.employee.name,
       department_name(request.employee),
-      LeaveRequest.leave_type_label(request.leave_type),
+      if(special? and not can_view_leave?,
+        do: "Cuti khusus",
+        else: LeaveRequest.leave_type_label(request.leave_type)
+      ),
       request.start_date,
       request.end_date,
       request.days,
@@ -687,7 +799,7 @@ defmodule Hris.Reports do
       request.carryover_days_used,
       request.entitlement_days_used,
       yes_no(request.attachment_key not in [nil, ""]),
-      request.reason,
+      if(special? and not can_view_leave?, do: nil, else: request.reason),
       request.rejection_reason
     ]
   end
@@ -944,6 +1056,403 @@ defmodule Hris.Reports do
            "Total dipotong dikurangi pengembalian untuk dicocokkan dengan setoran masa. " <>
              @converter_note
        }}
+    end
+  end
+
+  # Rekap BPJS per periode run (Sprint 23 FR-23 §5.2): dibaca dari
+  # rincian bpjs_* slip lewat Hris.Bpjs.recap/1 (angka file = angka
+  # layar Rekap BPJS, tidak hitung ulang). XLSX dua lembar
+  # (ringkasan per lembaga + per karyawan), PDF ringkasan saja,
+  # CSV per dataset. Tanpa nomor kepesertaan (tidak disimpan,
+  # OI-77). Run belum terbit = pratinjau berlabel jelas.
+  defp build_bpjs(params) do
+    with {:ok, run} <- parse_run(params["run_id"]) do
+      recap = Bpjs.recap(run)
+
+      ringkasan_rows =
+        Enum.map(Bpjs.institutions(), fn institution ->
+          summary = recap.summary[institution]
+          stored = recap.recaps[institution]
+
+          [
+            Bpjs.institution_label(institution),
+            summary.participants,
+            summary.employee_total,
+            summary.employer_total,
+            summary.total,
+            if(stored, do: Bpjs.Recap.status_label(stored.status), else: "Belum dibayar"),
+            stored && stored.paid_on,
+            if(stored && stored.recorded_late, do: "Ya", else: "Tidak")
+          ]
+        end)
+
+      ringkasan = %Dataset{
+        key: "bpjs_ringkasan",
+        sheet_name: "Ringkasan Lembaga",
+        columns:
+          Dataset.columns([
+            {"Lembaga", :text, 26},
+            {"Jumlah Peserta", :integer, 16},
+            {"Porsi Karyawan", :money, 18},
+            {"Porsi Perusahaan", :money, 20},
+            {"Total Disetor", :money, 18},
+            {"Status Bayar", :text, 16},
+            {"Tanggal Bayar", :date, 15},
+            {"Dicatat Susulan", :text, 16}
+          ]),
+        rows: ringkasan_rows,
+        total_row: [
+          "TOTAL",
+          nil,
+          recap.totals.employee_total,
+          recap.totals.employer_total,
+          recap.totals.total,
+          nil,
+          nil,
+          nil
+        ]
+      }
+
+      karyawan_rows = Enum.map(recap.rows, &bpjs_row/1)
+
+      karyawan = %Dataset{
+        key: "bpjs",
+        sheet_name: "Per Karyawan",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Status Karyawan", :text, 15},
+            {"Dasar Upah BPJS", :money, 16},
+            {"Kesehatan Karyawan", :money, 20},
+            {"Kesehatan Perusahaan", :money, 22},
+            {"JHT Karyawan", :money, 16},
+            {"JHT Perusahaan", :money, 18},
+            {"JP Karyawan", :money, 15},
+            {"JP Perusahaan", :money, 17},
+            {"JKK Perusahaan", :money, 18},
+            {"JKM Perusahaan", :money, 18},
+            {"Total Karyawan (Rincian)", :money, 24},
+            {"Total Perusahaan (Rincian)", :money, 26},
+            {"Total Setor", :money, 16},
+            {"Total BPJS Karyawan di Slip", :money, 26},
+            {"Total BPJS Perusahaan di Slip", :money, 28},
+            {"Selisih Karyawan", :money, 18},
+            {"Selisih Perusahaan", :money, 20},
+            {"Catatan", :text, 50}
+          ]),
+        rows: karyawan_rows,
+        total_row: bpjs_total_row(recap)
+      }
+
+      preview_note =
+        if recap.preview?,
+          do:
+            "PRATINJAU BELUM TERBIT — run #{Run.status_label(run.status)}, belum bisa ditandai terbayar. ",
+          else: ""
+
+      discrepancy_note =
+        if recap.has_discrepancy?,
+          do:
+            "PERINGATAN SELISIH: rincian per program tidak sama dengan total slip/" <>
+              "snapshot persetujuan — bereskan sebelum ditandai terbayar. ",
+          else: ""
+
+      {:ok,
+       %{
+         datasets: [ringkasan, karyawan],
+         filters:
+           compact_filters(%{
+             "run_id" => run.id,
+             "run_status" => run.status
+           }),
+         file_filter:
+           "#{Date.to_iso8601(run.period_start)}_#{Date.to_iso8601(run.period_end)}-" <>
+             String.downcase(Run.status_label(run.status)),
+         filter_summary:
+           "#{preview_note}Periode #{format_date_id(run.period_start)} - " <>
+             "#{format_date_id(run.period_end)}, gajian #{format_date_id(run.payday_date)}, " <>
+             "status #{Run.status_label(run.status)}",
+         note:
+           preview_note <>
+             discrepancy_note <>
+             "Rekap dibaca dari rincian BPJS slip, tidak dihitung ulang. " <>
+             "Total beban perusahaan di luar gaji: #{Payroll.format_rupiah(recap.totals.employer_total)}. " <>
+             "Nomor kepesertaan BPJS tidak disimpan sistem dan tidak diekspor. " <>
+             "PDF ringkasan per lembaga saja; rincian per karyawan hanya di CSV/XLSX."
+       }}
+    end
+  end
+
+  defp bpjs_row(row) do
+    [
+      row.employee.employee_code,
+      row.employee.name,
+      Employee.status_label(row.employee_status),
+      row.wage_base,
+      row.programs.kesehatan.employee,
+      row.programs.kesehatan.employer,
+      row.programs.jht.employee,
+      row.programs.jht.employer,
+      row.programs.jp.employee,
+      row.programs.jp.employer,
+      row.programs.jkk.employer,
+      row.programs.jkm.employer,
+      row.employee_total,
+      row.employer_total,
+      row.total,
+      row.slip_employee_total,
+      row.slip_employer_total,
+      row.diff_employee,
+      row.diff_employer,
+      row.note
+    ]
+  end
+
+  defp bpjs_total_row(recap) do
+    rows = recap.rows
+    sum = fn fun -> rows |> Enum.map(fun) |> Enum.sum() end
+
+    [
+      "TOTAL",
+      nil,
+      nil,
+      sum.(& &1.wage_base),
+      sum.(& &1.programs.kesehatan.employee),
+      sum.(& &1.programs.kesehatan.employer),
+      sum.(& &1.programs.jht.employee),
+      sum.(& &1.programs.jht.employer),
+      sum.(& &1.programs.jp.employee),
+      sum.(& &1.programs.jp.employer),
+      sum.(& &1.programs.jkk.employer),
+      sum.(& &1.programs.jkm.employer),
+      recap.totals.employee_total,
+      recap.totals.employer_total,
+      recap.totals.total,
+      recap.totals.slip_employee_total,
+      recap.totals.slip_employer_total,
+      recap.totals.slip_employee_total - recap.totals.employee_total,
+      recap.totals.slip_employer_total - recap.totals.employer_total,
+      nil
+    ]
+  end
+
+  # Laporan THR per run (Sprint 23 FR-22 §9): dibaca dari snapshot
+  # slip THR lewat Hris.Thr (angka file = angka layar THR).
+  # XLSX tiga lembar (per karyawan, ringkasan, belum berhak/
+  # pengecualian), PDF ringkasan saja, CSV per dataset. Izin
+  # reports.export_payroll, audit unduhan pola FR-09.
+  defp build_thr(params) do
+    with {:ok, run} <- parse_thr_run(params["thr_run_id"] || params["run_id"]) do
+      payslips = Thr.list_payslips(run)
+      exclusions = Thr.list_exclusions(run)
+      excluded_ids = Enum.map(exclusions, & &1.employee_id)
+      totals = Thr.run_totals(run)
+
+      recipients =
+        Enum.filter(payslips, &(&1.kind == "penerima" and &1.employee_id not in excluded_ids))
+
+      karyawan_rows = Enum.map(recipients, &thr_row(&1, run))
+
+      karyawan = %Dataset{
+        key: "thr",
+        sheet_name: "Penerima THR",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Status Karyawan", :text, 15},
+            {"Tanggal Masuk", :date, 14},
+            {"Masa Kerja (bulan)", :integer, 18},
+            {"Rumus", :text, 44},
+            {"Dasar Upah Sebulan", :money, 20},
+            {"Sumber Dasar Upah", :text, 28},
+            {"Nominal Hitungan", :money, 18},
+            {"Nominal Final", :money, 16},
+            {"Dikoreksi", :text, 12},
+            {"Alasan Koreksi", :text, 40},
+            {"Tambah Manual Pasca-PHK", :text, 24},
+            {"Tanggal Akhir Kerja", :date, 20},
+            {"Penanda Dasar", :text, 44},
+            {"Incomplete", :text, 12},
+            {"Peringatan", :text, 44}
+          ]),
+        rows: karyawan_rows,
+        total_row: [
+          "TOTAL",
+          nil,
+          nil,
+          nil,
+          nil,
+          nil,
+          nil,
+          nil,
+          totals["calculated_total"],
+          totals["final_total"],
+          nil,
+          nil,
+          nil,
+          nil,
+          nil,
+          nil,
+          nil
+        ]
+      }
+
+      maker_email = user_email(run.last_edited_by_id || run.created_by_id)
+      checker_email = user_email(run.approved_by_id)
+
+      ringkasan = %Dataset{
+        key: "thr_ringkasan",
+        sheet_name: "Ringkasan Run",
+        columns:
+          Dataset.columns([
+            {"Hari Raya", :text, 24},
+            {"Tahun", :integer, 10},
+            {"Tanggal Hari Raya", :date, 18},
+            {"Tanggal Bayar", :date, 16},
+            {"Pengali", :text, 10},
+            {"Kelompok Penerima", :text, 24},
+            {"Status Run", :text, 22},
+            {"Status Bayar", :text, 16},
+            {"Tanggal Bayar Aktual", :date, 20},
+            {"Jumlah Penerima", :integer, 16},
+            {"Belum Berhak", :integer, 14},
+            {"Dikecualikan", :integer, 14},
+            {"Tambah Manual", :integer, 14},
+            {"Incomplete", :integer, 12},
+            {"Total Hitungan", :money, 18},
+            {"Total Final", :money, 16},
+            {"Maker", :text, 28},
+            {"Pemeriksa", :text, 28}
+          ]),
+        rows: [
+          [
+            run.holiday_name,
+            run.year,
+            run.holiday_date,
+            run.payment_date,
+            Thr.Payslip.format_multiplier(run.multiplier_bp),
+            Thr.Run.recipient_mode_label(run.recipient_mode),
+            Thr.Run.status_label(run.status),
+            Thr.Run.payment_status_label(run.payment_status),
+            run.paid_on,
+            totals["recipient_count"],
+            totals["not_eligible_count"],
+            totals["excluded_count"],
+            totals["manual_addition_count"],
+            totals["incomplete_count"],
+            totals["calculated_total"],
+            totals["final_total"],
+            maker_email,
+            checker_email
+          ]
+        ]
+      }
+
+      belum_berhak_rows =
+        payslips
+        |> Enum.filter(&(&1.kind == "belum_berhak"))
+        |> Enum.map(fn slip ->
+          [
+            slip.employee.employee_code,
+            slip.employee.name,
+            "Belum berhak",
+            slip.service_months,
+            Enum.join(slip.warnings, "; ")
+          ]
+        end)
+
+      exclusion_rows =
+        Enum.map(exclusions, fn exclusion ->
+          [
+            exclusion.employee.employee_code,
+            exclusion.employee.name,
+            "Dikecualikan",
+            nil,
+            exclusion.reason
+          ]
+        end)
+
+      belum_berhak = %Dataset{
+        key: "thr_belum_berhak",
+        sheet_name: "Belum Berhak & Pengecualian",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Kategori", :text, 16},
+            {"Masa Kerja (bulan)", :integer, 18},
+            {"Alasan/Peringatan", :text, 60}
+          ]),
+        rows: belum_berhak_rows ++ exclusion_rows
+      }
+
+      late_note =
+        if Thr.Run.payment_late?(run) do
+          "PERINGATAN: tanggal bayar lewat H-7 hari raya. "
+        else
+          ""
+        end
+
+      {:ok,
+       %{
+         datasets: [karyawan, ringkasan, belum_berhak],
+         filters:
+           compact_filters(%{
+             "thr_run_id" => run.id,
+             "run_status" => run.status,
+             "holiday" => run.holiday_name,
+             "year" => run.year
+           }),
+         file_filter:
+           "#{run.year}-#{run.holiday_key}-" <>
+             String.downcase(Thr.Run.status_label(run.status)),
+         filter_summary:
+           "THR #{run.holiday_name} #{run.year}, hari raya " <>
+             "#{format_date_id(run.holiday_date)}, tanggal bayar " <>
+             "#{format_date_id(run.payment_date)}, status " <>
+             "#{Thr.Run.status_label(run.status)}",
+         note:
+           late_note <>
+             "THR tidak dipotong pajak di slip THR; PPh 21 digabung ke bruto " <>
+             "payroll bulan tanggal bayar (TER). PDF ringkasan saja; rincian " <>
+             "per karyawan hanya di CSV/XLSX."
+       }}
+    end
+  end
+
+  defp thr_row(slip, run) do
+    [
+      slip.employee.employee_code,
+      slip.employee.name,
+      Employee.status_label(slip.employee_status),
+      slip.hire_date,
+      slip.service_months,
+      Thr.Payslip.formula_label(slip, run.multiplier_bp),
+      slip.wage_base_amount,
+      Thr.Payslip.wage_base_source_label(slip.wage_base_source),
+      slip.calculated_amount,
+      slip.final_amount,
+      yes_no(slip.amount_corrected),
+      slip.correction_reason,
+      yes_no(slip.manual_addition),
+      slip.employment_end_date,
+      slip.basis_note,
+      yes_no(slip.incomplete),
+      Enum.join(slip.warnings, "; ")
+    ]
+  end
+
+  defp parse_thr_run(nil), do: {:error, "Run THR wajib dipilih."}
+  defp parse_thr_run(""), do: {:error, "Run THR wajib dipilih."}
+
+  defp parse_thr_run(value) do
+    with {id, ""} <- Integer.parse(to_string(value)),
+         %Thr.Run{} = run <- Repo.get(Thr.Run, id) do
+      {:ok, run}
+    else
+      _ -> {:error, "Run THR tidak ditemukan."}
     end
   end
 

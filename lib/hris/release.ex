@@ -56,6 +56,7 @@ defmodule Hris.Release do
           Hris.Appraisal.seed_default_template!()
           Hris.Onboarding.seed_default_template!()
           Hris.Offboarding.seed_default_template!()
+          Hris.Leave.seed_default_configs!()
           bootstrap_hr()
         end)
     end

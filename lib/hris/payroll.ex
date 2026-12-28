@@ -47,6 +47,14 @@ defmodule Hris.Payroll do
   bisa menyetujui sendiri termasuk System Admin, penyetuju tidak
   menerbitkan, edit terkunci sesudah diajukan). Angka tarif tetap
   keputusan perusahaan (OI-67), tidak dikarang.
+
+  Sprint 23 FR-22 THR: slip THR terbit (`Hris.Thr`) otomatis masuk
+  sebagai baris penyesuaian bernama "THR {hari raya}" kena pajak
+  ke bruto TER run bulan tanggal bayar THR saat generate
+  (`thr_payslip_id` unik anti dobel generate ulang); payroll bulan
+  itu terbit/terkunci duluan -> masuk run bulan berikutnya
+  penanda koreksi masa pajak. Pengajuan run terblokir bila THR
+  terbit bulan itu belum masuk (generate ulang dulu).
   """
   import Ecto.Query, warn: false
   require Logger
@@ -481,8 +489,32 @@ defmodule Hris.Payroll do
       npwp_missing:
         Enum.filter(employees, fn employee ->
           match?(%TaxProfile{npwp_status: "tidak_ada"}, profiles[employee.id])
-        end)
+        end),
+      # FR-22 §4.4: penerima THR terbit tahun ini tanpa profil
+      # pajak — slip THR tetap terbit, payroll bulan pembayaran
+      # incomplete sampai profil dilengkapi.
+      thr_missing_profile: thr_recipients_missing_tax_profile(tax_year, profiles)
     }
+  end
+
+  defp thr_recipients_missing_tax_profile(tax_year, profiles) do
+    Repo.all(
+      from p in Hris.Thr.Payslip,
+        join: r in Hris.Thr.Run,
+        on: r.id == p.thr_run_id,
+        join: e in assoc(p, :employee),
+        where:
+          p.kind == "penerima" and r.status == "published" and
+            fragment("EXTRACT(YEAR FROM ?)::int", r.payment_date) == ^tax_year,
+        order_by: [asc: e.name],
+        select: {e, r.id}
+    )
+    |> Enum.reject(fn {employee, thr_run_id} ->
+      Map.has_key?(profiles, employee.id) or
+        employee.id in Hris.Thr.excluded_employee_ids(%Hris.Thr.Run{id: thr_run_id})
+    end)
+    |> Enum.map(fn {employee, _thr_run_id} -> employee end)
+    |> Enum.uniq_by(& &1.id)
   end
 
   ## Run
@@ -584,6 +616,10 @@ defmodule Hris.Payroll do
     Repo.transaction(fn ->
       Repo.delete_all(from p in Payslip, where: p.payroll_run_id == ^run.id)
 
+      # FR-22 §4.4: baris THR terbit masuk bruto masa pajak bulan
+      # ini sebelum slip dihitung (anti dobel thr_payslip_id).
+      thr_created = sync_thr_adjustments!(run, user)
+
       # Snapshot tarif terpakai + maker (§4.3/§3.2). Penyesuaian
       # terikat run+karyawan tidak ikut terhapus (§5.1).
       {:ok, _run} =
@@ -617,7 +653,8 @@ defmodule Hris.Payroll do
         generated: length(generated),
         incomplete: Enum.count(generated, & &1.incomplete),
         missing: missing,
-        adjustments_kept: length(list_adjustments(run))
+        adjustments_kept: length(list_adjustments(run)),
+        thr_adjustments_created: thr_created
       }
     end)
   end
@@ -1342,6 +1379,15 @@ defmodule Hris.Payroll do
   termasuk PPh 21 mesin kecuali override.
   """
   def create_adjustment(%Run{} = run, attrs, user) do
+    # Baris THR hanya dibuat sistem dari slip THR terbit (FR-22).
+    if to_string(attrs[:category] || attrs["category"] || "") == "thr" do
+      {:error, :thr_system_adjustment}
+    else
+      do_create_adjustment(run, attrs, user)
+    end
+  end
+
+  defp do_create_adjustment(%Run{} = run, attrs, user) do
     with :ok <- ensure_run_editable(run, user) do
       attrs = normalize_adjustment_attrs(attrs, run, user, :create)
       changeset = Adjustment.changeset(%Adjustment{}, attrs)
@@ -1370,6 +1416,14 @@ defmodule Hris.Payroll do
 
   @doc "Ubah baris penyesuaian run draf; riwayat lama -> baru tercatat."
   def update_adjustment(%Adjustment{} = adjustment, attrs, user) do
+    if adjustment.thr_payslip_id do
+      {:error, :thr_system_adjustment}
+    else
+      do_update_adjustment(adjustment, attrs, user)
+    end
+  end
+
+  defp do_update_adjustment(%Adjustment{} = adjustment, attrs, user) do
     run = Repo.get!(Run, adjustment.payroll_run_id)
 
     with :ok <- ensure_run_editable(run, user),
@@ -1405,6 +1459,9 @@ defmodule Hris.Payroll do
     run = Repo.get!(Run, adjustment.payroll_run_id)
 
     cond do
+      adjustment.thr_payslip_id ->
+        {:error, :thr_system_adjustment}
+
       blank?(reason) ->
         {:error, :reason_required}
 
@@ -1455,7 +1512,11 @@ defmodule Hris.Payroll do
   end
 
   defp normalize_adjustment_attrs(attrs, run, user, mode) do
-    attrs = Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
+    attrs =
+      attrs
+      |> Map.new(fn {key, value} -> {to_string(key), value} end)
+      # Penanda THR hanya diisi sistem, tidak dari formulir manual.
+      |> Map.drop(["thr_payslip_id", "thr_tax_correction"])
 
     attrs =
       attrs
@@ -1564,9 +1625,136 @@ defmodule Hris.Payroll do
     payslip_employee_ids =
       Repo.all(from p in Payslip, where: p.payroll_run_id == ^run.id, select: p.employee_id)
 
+    # Khusus baris THR sistem (FR-22): karyawan yang diputuskan
+    # dilewatkan beralasan di run ini tidak memblokir — mis.
+    # penerima THR tambah manual pasca-PHK yang pajak masa
+    # terakhirnya ditangani HR di luar slip bulanan, keputusannya
+    # tercatat sebagai alasan pengecualian. Penyesuaian manual
+    # tanpa slip tetap memblokir walau dikecualikan (Sprint 22).
+    excluded_ids = run |> list_run_exclusions() |> Enum.map(& &1.employee_id)
+
     run
     |> list_adjustments()
     |> Enum.reject(&(&1.employee_id in payslip_employee_ids))
+    |> Enum.reject(&(&1.thr_payslip_id && &1.employee_id in excluded_ids))
+  end
+
+  ## THR masuk bruto masa pajak (FR-22 Sprint 23 §4.4)
+
+  @doc """
+  Slip THR terbit yang seharusnya masuk run payroll ini tetapi
+  belum ada baris penyesuaiannya: tanggal bayar THR sebulan dengan
+  payday run ini, atau bulan sebelumnya yang payroll-nya sudah
+  terbit/terkunci (jalur koreksi masa pajak). Pengajuan run
+  terblokir sampai generate ulang memasukkannya — THR tidak
+  hilang diam-diam dari bruto pajak.
+  """
+  def thr_pending_for_run(%Run{} = run) do
+    run
+    |> thr_candidates_for_run()
+    |> Enum.reject(&thr_adjustment_exists?(&1.id))
+  end
+
+  # Kandidat THR untuk run ini: penerima terbit tidak dikecualikan,
+  # nominal final > 0, dan bulan tanggal bayar = bulan payday run
+  # (normal) atau lebih awal dengan payroll bulan itu sudah
+  # terbit/terkunci/tidak ada (koreksi masa pajak).
+  defp thr_candidates_for_run(%Run{} = run) do
+    run_month = {run.payday_date.year, run.payday_date.month}
+
+    Repo.all(
+      from p in Hris.Thr.Payslip,
+        join: r in Hris.Thr.Run,
+        on: r.id == p.thr_run_id,
+        where: p.kind == "penerima" and p.final_amount > 0 and r.status == "published",
+        order_by: [asc: r.payment_date, asc: p.id],
+        preload: [thr_run: r, employee: []]
+    )
+    |> Enum.reject(fn payslip ->
+      payslip.employee_id in Hris.Thr.excluded_employee_ids(payslip.thr_run)
+    end)
+    |> Enum.filter(fn payslip ->
+      payment_month = {payslip.thr_run.payment_date.year, payslip.thr_run.payment_date.month}
+
+      cond do
+        payment_month == run_month -> true
+        payment_month > run_month -> false
+        true -> payment_month_payroll_closed?(payment_month)
+      end
+    end)
+  end
+
+  defp payment_month_payroll_closed?({year, month}) do
+    payroll_run =
+      Repo.one(
+        from r in Run,
+          where:
+            fragment("EXTRACT(YEAR FROM ?)::int", r.payday_date) == ^year and
+              fragment("EXTRACT(MONTH FROM ?)::int", r.payday_date) == ^month,
+          limit: 1
+      )
+
+    is_nil(payroll_run) or payroll_run.status != "draft"
+  end
+
+  defp thr_adjustment_exists?(thr_payslip_id) do
+    Repo.exists?(from a in Adjustment, where: a.thr_payslip_id == ^thr_payslip_id)
+  end
+
+  # Buat baris penyesuaian bernama THR untuk kandidat yang belum
+  # punya baris (unik thr_payslip_id anti dobel generate ulang).
+  # Dipanggil di dalam transaksi generate sebelum slip dihitung.
+  defp sync_thr_adjustments!(%Run{} = run, user) do
+    run_month = {run.payday_date.year, run.payday_date.month}
+
+    run
+    |> thr_candidates_for_run()
+    |> Enum.reject(&thr_adjustment_exists?(&1.id))
+    |> Enum.map(fn payslip ->
+      thr_run = payslip.thr_run
+      payment_month = {thr_run.payment_date.year, thr_run.payment_date.month}
+      correction? = payment_month != run_month
+
+      reason =
+        "Otomatis dari slip THR terbit #{thr_run.holiday_name} #{thr_run.year} " <>
+          "(tanggal bayar #{Date.to_iso8601(thr_run.payment_date)}); PPh 21 " <>
+          "digabung ke bruto masa pajak bulan ini (TER)" <>
+          if(correction?,
+            do:
+              "; koreksi masa pajak: payroll bulan pembayaran THR terbit/terkunci " <>
+                "lebih dulu — konfirmasi konsultan pajak",
+            else: ""
+          )
+
+      {:ok, adjustment} =
+        %Adjustment{}
+        |> Adjustment.changeset(%{
+          payroll_run_id: run.id,
+          employee_id: payslip.employee_id,
+          label: "THR #{thr_run.holiday_name}",
+          category: "thr",
+          kind: "penambah",
+          amount: payslip.final_amount,
+          taxable: true,
+          reason: reason,
+          thr_payslip_id: payslip.id,
+          thr_tax_correction: correction?,
+          created_by_id: user && user.id,
+          updated_by_id: user && user.id
+        })
+        |> Repo.insert()
+
+      insert_adjustment_history!(
+        adjustment,
+        "dibuat",
+        adjustment_detail(adjustment),
+        reason,
+        user
+      )
+
+      adjustment
+    end)
+    |> length()
   end
 
   ## Pengecualian karyawan tanpa slip (Sprint 22 §3.3/OI-68)
@@ -1793,6 +1981,9 @@ defmodule Hris.Payroll do
 
       adjustments_without_slip(run) != [] ->
         {:error, :adjustments_without_slip}
+
+      thr_pending_for_run(run) != [] ->
+        {:error, {:thr_not_included, thr_pending_for_run(run)}}
 
       true ->
         Notifications.transact(fn ->
@@ -2360,7 +2551,8 @@ defmodule Hris.Payroll do
         missing_profile: length(completeness.missing_profile),
         opening_unconfirmed: length(completeness.opening_unconfirmed),
         npwp_unchecked: length(completeness.npwp_unchecked),
-        npwp_missing: length(completeness.npwp_missing)
+        npwp_missing: length(completeness.npwp_missing),
+        thr_missing_profile: length(completeness.thr_missing_profile)
       },
       pending_approval_runs:
         Repo.all(
@@ -2414,7 +2606,26 @@ defmodule Hris.Payroll do
     {tax_attrs, tax_warnings, tax_incomplete?} =
       compute_tax(run, employee, profile, tax_gross, current_contributions, final_period?, cfg)
 
-    warnings = overtime_warnings ++ bpjs_warnings ++ tax_warnings
+    # FR-21 §3.1: slip karyawan cuti khusus di periode ini diberi
+    # peringatan periksa komponen harian (OI-74 belum diputuskan),
+    # bukan diam-diam salah. Tidak mengubah angka apa pun.
+    special_leave_warning =
+      Hris.Leave.special_leave_payroll_warning(employee.id, run.period_start, run.period_end)
+
+    # FR-22 §4.4: penanda koreksi masa pajak THR tampil di slip.
+    thr_warnings =
+      run.id
+      |> list_adjustments_for(employee.id)
+      |> Enum.filter(&(&1.thr_payslip_id && &1.thr_tax_correction))
+      |> Enum.map(fn adjustment ->
+        "#{adjustment.label} masuk bruto bulan ini sebagai koreksi masa pajak " <>
+          "(payroll bulan pembayaran THR terbit/terkunci lebih dulu) — " <>
+          "konfirmasi konsultan pajak"
+      end)
+
+    warnings =
+      overtime_warnings ++
+        bpjs_warnings ++ tax_warnings ++ List.wrap(special_leave_warning) ++ thr_warnings
 
     bpjs
     |> Map.merge(%{

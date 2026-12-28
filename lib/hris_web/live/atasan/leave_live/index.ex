@@ -5,13 +5,17 @@ defmodule HrisWeb.Atasan.LeaveLive.Index do
   Hanya pengajuan bawahan langsung (`supervisor_id` snapshot =
   karyawan milik user login) yang tampil dan bisa diputuskan,
   ditegakkan server-side dari relasi atasan di `Hris.Leave`.
-  Izin mendadak keputusannya final di tahap ini; cuti tahunan/sakit
-  lanjut ke HR. Surat dokter hanya dibuka HR/pemilik, jadi di sini
-  hanya ditandai ada lampirannya.
+  Izin mendadak + cuti khusus jalur atasan_saja (berduka/
+  pendampingan) final di tahap ini; lainnya lanjut ke HR.
+  Privasi FR-21 §3.5: atasan melihat jenis + tanggal + durasi saja,
+  TANPA alasan bebas dan tanpa bukti. Penanda bawahan cuti khusus
+  disetujui tampil netral "Cuti khusus".
   """
   use HrisWeb, :live_view
 
+  alias Hris.Attendance
   alias Hris.Leave
+  alias Hris.Attendance
   alias Hris.Leave.Request
   alias Hris.Scheduling
 
@@ -29,8 +33,18 @@ defmodule HrisWeb.Atasan.LeaveLive.Index do
 
   defp load_queue(socket) do
     case socket.assigns.employee do
-      nil -> assign(socket, :queue, [])
-      employee -> assign(socket, :queue, Leave.list_supervisor_queue(employee.id))
+      nil ->
+        socket |> assign(:queue, []) |> assign(:markers, [])
+
+      employee ->
+        today = Attendance.jakarta_today()
+
+        socket
+        |> assign(:queue, Leave.list_supervisor_queue(employee.id))
+        |> assign(
+          :markers,
+          Leave.list_supervisor_special_markers(employee.id, today, Date.add(today, 90))
+        )
     end
   end
 
@@ -46,7 +60,7 @@ defmodule HrisWeb.Atasan.LeaveLive.Index do
         {:ok, updated} ->
           message =
             if updated.status == "disetujui" do
-              "Izin mendadak disetujui (cukup atasan, tidak lanjut ke HR)."
+              "Disetujui atasan (final, tidak lanjut ke HR; HR tetap melihat riwayat)."
             else
               "Disetujui atasan, lanjut menunggu persetujuan HR."
             end
@@ -100,8 +114,8 @@ defmodule HrisWeb.Atasan.LeaveLive.Index do
       <.header>
         Cuti Bawahan
         <:subtitle>
-          FR-06 — antrean persetujuan tahap 1, hanya bawahan langsung Anda.
-          Izin mendadak final di tahap ini.
+          FR-06/FR-21 — antrean tahap 1 bawahan langsung Anda. Alasan dan bukti
+          hanya untuk karyawan + HR.
         </:subtitle>
       </.header>
 
@@ -113,7 +127,35 @@ defmodule HrisWeb.Atasan.LeaveLive.Index do
         </p>
       </div>
 
-      <div :if={@employee}>
+      <div :if={@employee} class="space-y-6">
+        <section class="grid grid-cols-2 gap-3" id="supervisor-leave-strip">
+          <div class="rounded-box bg-base-200/60 p-4">
+            <p class="text-sm text-base-content/70">Menunggu keputusan Anda</p>
+            <p class="pt-1 text-2xl font-bold text-primary tabular-nums">{length(@queue)}</p>
+          </div>
+          <div class="rounded-box bg-base-200/60 p-4">
+            <p class="text-sm text-base-content/70">Bawahan cuti khusus (90 hari)</p>
+            <p class="pt-1 text-2xl font-bold text-primary tabular-nums">{length(@markers)}</p>
+          </div>
+        </section>
+
+        <section
+          :if={@markers != []}
+          id="supervisor-special-markers"
+          class="rounded-box bg-base-200/60 p-4"
+        >
+          <h2 class="font-semibold">Penanda Bawahan</h2>
+          <ul class="mt-2 space-y-1 text-sm">
+            <li :for={r <- @markers} id={"supervisor-marker-#{r.id}"}>
+              <span class="badge badge-outline whitespace-nowrap">Cuti khusus</span>
+              {r.employee.name} · {Calendar.strftime(r.start_date, "%d-%m-%Y")} – {Calendar.strftime(
+                r.end_date,
+                "%d-%m-%Y"
+              )}
+            </li>
+          </ul>
+        </section>
+
         <p :if={@queue == []} id="supervisor-queue-empty" class="text-sm">
           Tidak ada pengajuan cuti/izin bawahan yang menunggu persetujuan Anda.
         </p>
@@ -129,11 +171,18 @@ defmodule HrisWeb.Atasan.LeaveLive.Index do
               "%d-%m-%Y"
             )} ({r.days} hari kalender)
           </p>
-          <p>Alasan: {r.reason}</p>
-          <p class="text-sm">
-            Status: {Request.status_label(r.status)}
-            <span :if={r.attachment_key} class="badge badge-outline">
-              Surat dokter terlampir
+          <p class="flex flex-wrap gap-1 text-sm">
+            <span class="badge badge-outline whitespace-nowrap">
+              {Request.status_label(r.status)}
+            </span>
+            <span :if={r.submitted_late} class="badge badge-outline whitespace-nowrap">
+              Diajukan sesudah kejadian
+            </span>
+            <span
+              :if={get_in(r.config_snapshot || %{}, ["approval_flow"]) == "atasan_saja"}
+              class="badge badge-outline whitespace-nowrap"
+            >
+              Final di atasan
             </span>
           </p>
           <div class="flex flex-wrap gap-3 items-end">

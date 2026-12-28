@@ -89,6 +89,29 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         Hris.Payroll.dashboard_panel(summary.today)
       end
 
+    # Panel cuti khusus (Sprint 23 FR-21): bukti menyusul, hanya
+    # pemegang leave.view (jenis persis hanya untuk HR cuti).
+    leave_panel =
+      if Hris.Authorization.can?(user, "leave.view") do
+        %{pending_evidence: Hris.Leave.list_pending_evidence()}
+      end
+
+    # Panel rekap BPJS (Sprint 23 FR-23): run terbit belum dibayar
+    # per lembaga + umur sejak payday, hanya payroll.view/manage
+    # (memuat total iuran).
+    bpjs_panel =
+      if Hris.Bpjs.can_view?(user) do
+        Hris.Bpjs.dashboard_panel(summary.today)
+      end
+
+    # Panel THR (Sprint 23 FR-22): mendekati hari raya belum
+    # terbit + menunggu persetujuan + terbit belum terbayar,
+    # hanya payroll.view/approve/manage (tanpa nominal per karyawan).
+    thr_panel =
+      if Hris.Thr.can_view?(user) do
+        Hris.Thr.dashboard_panel(summary.today)
+      end
+
     tax_panel? = Hris.Authorization.can?(user, "payroll.tax")
 
     correction_panel =
@@ -108,6 +131,9 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
      |> assign(:shift_swap_panel, shift_swap_panel)
      |> assign(:k3_panel, k3_panel)
      |> assign(:payroll_panel, payroll_panel)
+     |> assign(:bpjs_panel, bpjs_panel)
+     |> assign(:thr_panel, thr_panel)
+     |> assign(:leave_panel, leave_panel)
      |> assign(:tax_panel?, tax_panel?)
      |> assign(:correction_panel, correction_panel)}
   end
@@ -712,6 +738,120 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
             </li>
           </ul>
         </div>
+      </section>
+
+      <section :if={@bpjs_panel} id="bpjs-panel" class="card bg-base-200 mt-4 p-4">
+        <h2 class="flex flex-wrap items-center gap-2 text-base font-semibold">
+          <.link navigate={~p"/hr/penggajian/rekap-bpjs"} class="hover:underline">Rekap BPJS</.link>
+          <span class="badge badge-warning badge-sm whitespace-nowrap">
+            {@bpjs_panel.count} belum dibayar
+          </span>
+          <span
+            :if={@bpjs_panel.oldest_age_days && @bpjs_panel.oldest_age_days > 0}
+            class="badge badge-error badge-sm whitespace-nowrap"
+          >
+            terlama {@bpjs_panel.oldest_age_days} hari sejak gajian
+          </span>
+        </h2>
+        <p :if={@bpjs_panel.entries == []} id="dashboard-bpjs-clear" class="mt-1 text-sm">
+          Semua rekap BPJS run terbit sudah ditandai terbayar.
+        </p>
+        <ul :if={@bpjs_panel.entries != []} class="mt-1 space-y-1 text-sm">
+          <li :for={entry <- Enum.take(@bpjs_panel.entries, 6)}>
+            <.link
+              navigate={~p"/hr/penggajian/rekap-bpjs?run_id=#{entry.run.id}"}
+              class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+            >
+              <span class="font-medium">{entry.institution_label}</span>
+              <span>gajian {Calendar.strftime(entry.run.payday_date, "%d/%m/%Y")}</span>
+              <span class="tabular-nums">{Hris.Payroll.format_rupiah(entry.total)}</span>
+              <span class="badge badge-warning badge-sm whitespace-nowrap">
+                {if entry.age_days >= 0,
+                  do: "umur #{entry.age_days} hari",
+                  else: "gajian #{abs(entry.age_days)} hari lagi"}
+              </span>
+            </.link>
+          </li>
+        </ul>
+        <p :if={length(@bpjs_panel.entries) > 6} class="mt-1 text-sm opacity-70">
+          +{length(@bpjs_panel.entries) - 6} rekap belum dibayar lainnya di halaman Rekap BPJS.
+        </p>
+      </section>
+
+      <section :if={@thr_panel} id="thr-panel" class="card bg-base-200 mt-4 p-4">
+        <h2 class="flex flex-wrap items-center gap-2 text-base font-semibold">
+          <.link navigate={~p"/hr/penggajian/thr"} class="hover:underline">THR</.link>
+          <span
+            :if={@thr_panel.upcoming != []}
+            class="badge badge-warning badge-sm whitespace-nowrap"
+          >
+            {length(@thr_panel.upcoming)} mendekati hari raya belum terbit
+          </span>
+          <span
+            :if={@thr_panel.unpaid_published_runs != []}
+            class="badge badge-outline badge-sm whitespace-nowrap"
+          >
+            {length(@thr_panel.unpaid_published_runs)} terbit belum ditandai terbayar
+          </span>
+        </h2>
+        <p
+          :if={@thr_panel.upcoming == [] && @thr_panel.pending_approval_runs == []}
+          id="dashboard-thr-clear"
+          class="mt-1 text-sm"
+        >
+          Tidak ada run THR mendekati hari raya (30 hari) yang belum terbit.
+        </p>
+        <ul :if={@thr_panel.upcoming != []} class="mt-1 space-y-1 text-sm">
+          <li :for={entry <- @thr_panel.upcoming}>
+            <.link
+              navigate={~p"/hr/penggajian/thr/#{entry.run.id}"}
+              class="flex min-h-11 flex-wrap items-center gap-2 hover:underline"
+            >
+              <span class="font-medium">{entry.run.holiday_name} {entry.run.year}</span>
+              <span>hari raya {Calendar.strftime(entry.run.holiday_date, "%d/%m/%Y")}</span>
+              <span class="badge badge-warning badge-sm whitespace-nowrap">
+                H-{entry.days_left}
+              </span>
+              <span class="badge badge-outline badge-sm whitespace-nowrap">
+                {Hris.Thr.Run.status_label(entry.run.status)}
+              </span>
+              <span
+                :if={Hris.Thr.Run.payment_late?(entry.run)}
+                class="badge badge-error badge-sm whitespace-nowrap"
+              >
+                tanggal bayar lewat H-7
+              </span>
+            </.link>
+          </li>
+        </ul>
+        <p :if={@thr_panel.pending_approval_runs != []} class="mt-1 text-sm">
+          {length(@thr_panel.pending_approval_runs)} run THR menunggu persetujuan pemeriksa.
+        </p>
+        <ul :if={@thr_panel.unpaid_published_runs != []} class="mt-1 space-y-1 text-sm">
+          <li :for={run <- @thr_panel.unpaid_published_runs}>
+            <.link navigate={~p"/hr/penggajian/thr/#{run.id}"} class="link">
+              THR {run.holiday_name} {run.year}
+            </.link>
+            terbit, tanggal bayar {Calendar.strftime(run.payment_date, "%d/%m/%Y")},
+            belum ditandai terbayar.
+          </li>
+        </ul>
+      </section>
+
+      <section :if={@leave_panel} id="leave-panel" class="card bg-base-200 mt-4 p-4">
+        <h2 class="text-base font-semibold">Cuti khusus — bukti menyusul</h2>
+        <p class="mt-1 text-sm" id="dashboard-pending-evidence">
+          {length(@leave_panel.pending_evidence)} pengajuan bukti menyusul belum lengkap.
+          <.link navigate={~p"/hr/cuti"} class="link">Buka panel bukti menyusul</.link>
+        </p>
+        <ul :if={@leave_panel.pending_evidence != []} class="list-disc ps-5 text-sm">
+          <li :for={r <- Enum.take(@leave_panel.pending_evidence, 5)}>
+            {r.employee.name} · {Hris.Leave.Request.leave_type_label(r.leave_type)} · {Calendar.strftime(
+              r.start_date,
+              "%d/%m/%Y"
+            )}
+          </li>
+        </ul>
       </section>
 
       <section

@@ -317,6 +317,11 @@ defmodule HrisWeb.OffboardingComponents do
   def error_message(:last_system_admin),
     do: "System Admin aktif terakhir tidak bisa dinonaktifkan."
 
+  def error_message(:maternity_ack_reason_required),
+    do:
+      "Karyawan sedang/akan cuti melahirkan atau istirahat keguguran: " <>
+        "melanjutkan offboarding wajib alasan tercatat [konfirmasi HR/ahli]."
+
   def error_message(:template_missing),
     do: "Template offboarding bawaan belum ada. Hubungi System Admin."
 

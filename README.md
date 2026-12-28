@@ -210,13 +210,13 @@ Keputusan desain Sprint 4 (konfigurasi/TBD, bukan keputusan bisnis):
   karyawan tidak punya riwayat perubahan, jadi hitungan memakai
   status Harian saat ini.
 
-## Rute cuti & izin (FR-06)
+## Rute cuti & izin (FR-06) + cuti khusus (FR-21 Sprint 23)
 
 | Rute | Isi |
 |---|---|
-| `/cuti-saya` | Karyawan: saldo (sisa tahun berjalan vs bawaan), ajukan cuti tahunan/sakit/izin mendadak, status pengajuan sendiri |
-| `/atasan/cuti` | Antrean tahap 1: hanya bawahan langsung user login; izin mendadak final di sini |
-| `/hr/cuti` | Antrean tahap 2 HR + riwayat filter status/jenis/departemen (HR saja) |
+| `/cuti-saya` | Karyawan: saldo, ajukan cuti tahunan/sakit/izin mendadak + cuti khusus, bukti menyusul, perpanjangan melahirkan/keguguran, pembatalan |
+| `/atasan/cuti` | Antrean tahap 1 bawahan langsung; izin mendadak + berduka/pendampingan final di sini; tanpa alasan/bukti (privasi) |
+| `/hr/cuti` | Antrean tahap 2 HR + riwayat + panel bukti menyusul + catat atas nama + konfigurasi cuti khusus (HR saja) |
 | `/cuti/surat-dokter/:id` | Lampiran surat dokter, hanya HR dan karyawan pemilik (controller terautentikasi) |
 
 Aturan cuti: jatah tahunan 12 hari/tahun; sisa dibawa ke tahun depan
@@ -252,9 +252,31 @@ Keputusan desain Sprint 5 (konfigurasi/TBD, bukan keputusan bisnis):
 - **Durasi hari kalender:** hari kerja masih TBD (OI-04), hitungan
   terpusat di `Hris.Leave.leave_days/2` dan dilabeli di UI; saldo
   yang dipotong adalah saldo tahun tanggal mulai cuti.
-- **Hak cuti Harian TBD (OI-09):** pengajuan Harian diblokir dengan
-  pesan jelas, tidak diasumsikan dapat/tidak dapat, dan Harian
-  tidak dibuatkan baris saldo.
+- **Hak cuti tahunan Harian TBD (OI-09):** cuti tahunan/sakit/izin
+  mendadak Harian diblokir dan tidak dibuatkan baris saldo, tetapi
+  cuti khusus FR-21 tetap bisa diajukan Harian dan probation.
+
+Cuti khusus FR-21 (Sprint 23): 10 jenis (melahirkan 90 hari default
+UU 13/2003 Pasal 82, keguguran 45 hari, pendampingan persalinan/
+keguguran 2 hari, menikah 3 hari, menikahkan/mengkhitankan/
+membaptiskan anak 2 hari, berduka keluarga inti 2 hari, berduka
+serumah 1 hari — Pasal 93 ayat (4)), konfigurasi per jenis di
+`leave_type_configs` (seed idempoten, ubah beralasan + riwayat,
+snapshot di pengajuan), tidak memotong saldo tahunan, durasi
+melebihi konfigurasi ditolak kecuali perpanjangan melahirkan/
+keguguran ber-surat dokter (tahap upah perpanjangan 100/100/75/75)
+dan tambahan pendampingan persalinan s.d. +3 hari kesepakatan.
+Perpanjangan/tahap upah UU 4/2024 (UU KIA) ditandai
+**[konfirmasi HR/ahli]** di UI, bukan fakta kebijakan perusahaan.
+Bukti wajib di depan untuk melahirkan/keguguran/perpanjangan, jenis
+lain boleh menyusul (panel HR + pengingat >14 hari). Berduka/
+pendampingan boleh diajukan sesudah kejadian maks 7 hari dan cukup
+atasan (konfigurasi jalur). Alasan/bukti hanya karyawan + HR;
+notifikasi kategori `cuti_khusus`, email tanpa jenis
+keguguran/berduka. Penanda netral "Cuti khusus" di absensi/laporan,
+peringatan slip periode cuti khusus (OI-74), peringatan keras
+offboarding melahirkan/keguguran (lanjut wajib alasan). Tanpa
+permission baru (tetap 43).
 - **Syarat cuti selain probation TBD (OI-10):** tidak ada pro-rata
   yang dikarang; jatah 12 hari penuh setelah probation.
 
@@ -1286,3 +1308,108 @@ di atas run terbit lama): `mix precommit` hijau 846 tests (baseline
 2026; push/deploy + penunjukan pemeriksa + verifikasi live menyusul
 oleh parent/Riszkhy. OI-67–OI-71 (angka tarif, pemeriksa, saldo/NPWP
 riil) tetap keputusan perusahaan, tidak dikarang.
+
+## Sprint 23 — Rekap BPJS FR-23 (disetujui Riszkhy 28 Des 2026)
+
+Spesifikasi `files/spesifikasi-sprint-23-p1-hris-2026-12-28.md`
+§5 + default usulan. Tanpa permission baru (tetap 43): lihat
+`payroll.view`/`payroll.manage`, tandai/batal terbayar
+`payroll.manage`, ekspor `reports.export_payroll`. BPJS tetap
+dihitung di slip seperti sebelumnya; FR-23 hanya rekap
+pembayarannya, tidak menghitung ulang tarif dan tidak menyimpan
+nomor kepesertaan (OI-77).
+
+- **Rekap per run** (`/hr/penggajian/rekap-bpjs`, tautan dari
+  daftar + halaman run): dibaca dari rincian `bpjs_*` slip —
+  per karyawan per program (Kesehatan/JHT/JP/JKK/JKM) porsi
+  karyawan/perusahaan, dasar upah, catatan BPJS nol/Harian
+  JKK+JKM saja; ringkasan per lembaga (BPJS Kesehatan vs BPJS
+  Ketenagakerjaan: peserta, porsi karyawan/perusahaan, total
+  disetor) + total beban perusahaan di luar gaji. Run belum
+  terbit hanya pratinjau berlabel dan tidak bisa ditandai
+  terbayar.
+- **Pemeriksaan selisih**: rincian per program dibandingkan
+  total `bpjs_employee_total`/`bpjs_employer_total` slip +
+  snapshot total persetujuan run; selisih (mis. koreksi total
+  manual Sprint 22 tanpa rincian) peringatan merah per karyawan
+  dan memblokir penandaan terbayar sampai dibereskan. Run lama
+  tanpa snapshot persetujuan dinyatakan apa adanya.
+- **Status terbayar manual** per lembaga (`bpjs_recaps`, angka
+  tidak disalin — hanya status + snapshot total saat ditandai):
+  tanggal bayar, pelaku, catatan bebas (nomor billing/VA),
+  bukti bayar opsional privat (storage dokumen, jpg/png/webp/
+  PDF maks 10 MB, produksi tanpa S3 diblokir, audit
+  unggah/lihat/unduh sebelum berkas dikirim), batal beralasan +
+  riwayat audit lengkap. Periode lama bisa ditandai retroaktif
+  tanggal sebenarnya berlabel "dicatat susulan".
+- **Laporan `bpjs`** (FR-09): CSV ringkasan/per karyawan, XLSX
+  dua lembar (Ringkasan Lembaga + Per Karyawan), PDF ringkasan
+  per lembaga; audit unduhan sebelum berkas dikirim; tombol di
+  halaman run + halaman Rekap BPJS membawa periode yang dilihat;
+  pratinjau belum terbit berlabel di berkas.
+- **Panel dashboard** rekap terbit belum dibayar per lembaga +
+  umur sejak payday (payroll.view/manage) dan pengingat
+  terjadwal H+3/H+7 sesudah payday ke `payroll.manage`
+  (kategori `payroll`, dedupe, tanpa nominal) — pengingat
+  relatif tanggal gajian, **bukan** klaim tenggat hukum setor
+  BPJS (tenggat perusahaan belum dikonfirmasi HR).
+
+Test konteks + LiveView UAT-43 (total = slip per program/
+lembaga, selisih terdeteksi + memblokir, terbayar + bukti +
+batal beralasan, ekspor teraudit tanpa nomor kepesertaan,
+pengingat H+3/H+7, migrasi rollback + up di atas run terbit
+lama): `test/hris/bpjs_recap_test.exs` +
+`test/hris_web/live/bpjs_recap_live_test.exs`.
+
+## Sprint 23 — THR FR-22 (disetujui Riszkhy 28 Des 2026)
+
+Spesifikasi `files/spesifikasi-sprint-23-p1-hris-2026-12-28.md`
+§4 + default usulan (Permenaker 6/2016). Tanpa permission baru
+(tetap 43): lihat `payroll.view`/`payroll.approve`, kelola
+`payroll.manage`, setujui `payroll.approve`, terbitkan
+`payroll.publish`, ekspor `reports.export_payroll`. Tanggal hari
+raya diisi HR — sistem tidak mengarang kalender hari raya dan
+tidak menyimpan agama karyawan.
+
+- **Run THR terpisah** (`/hr/penggajian/thr`): hari raya daftar
+  usulan (Idul Fitri, Idul Adha, Natal, Nyepi, Waisak, Imlek) +
+  lainnya teks bebas, tahun, tanggal hari raya, tanggal bayar
+  default H-7 (peringatan keras bila lewat H-7), pengali default
+  1x, penerima semua/daftar terpilih + pengecualian per karyawan
+  beralasan terlihat pemeriksa. Maker-checker persis Sprint 22
+  (draf → menunggu → disetujui → terbit, maker ≠ checker,
+  penyetuju tidak menerbitkan, edit terkunci, tolak beralasan,
+  snapshot + perbandingan run THR terbit sebelumnya, peringatan
+  karyawan sama dua run THR terbit setahun tidak memblokir).
+  Pengingat H-30/H-14/H-7 belum terbit ke `payroll.manage` +
+  `payroll.approve` (dedupe, kategori `thr`, tanpa nominal).
+- **Hitungan**: masa kerja bulan penuh `hire_date` → tanggal hari
+  raya; ≥12 bulan 1 × upah sebulan, 1–<12 bulan bulan/12,
+  pembulatan ke bawah; <1 bulan tampil belum berhak. Tetap/
+  Kontrak dasar `basic_salary + allowance` snapshot; Harian
+  rata-rata bruto slip terbit (12 bulan terakhir / selama masa
+  kerja, bulan tanpa slip 0 ditandai, tanpa slip incomplete +
+  dasar manual beralasan). Koreksi nominal beralasan teraudit
+  (hitungan vs final). Tambah manual nonaktif yang hubungan
+  kerjanya berakhir sejak 30 hari sebelum hari raya beralasan +
+  penanda dasar (Pasal 7; resign/PKWT **[konfirmasi HR/ahli]**).
+  Status bayar manual per run + batal beralasan.
+- **Pajak**: tidak dipotong di slip THR; payroll bulanan bulan
+  tanggal bayar otomatis memuat baris bernama "THR {hari raya}"
+  kena pajak ke bruto TER (`thr_payslip_id` unik anti dobel
+  generate ulang, pengajuan terblokir bila THR terbit belum
+  masuk). Payroll bulan itu terbit/terkunci duluan → masuk bulan
+  berikut penanda koreksi masa pajak **[konfirmasi konsultan
+  pajak]**; rekonsiliasi Desember mencakup THR. Tanpa profil
+  pajak slip THR tetap terbit, panel kelengkapan pajak menandai
+  penerimanya. Slip THR di Slip Saya + catatan pajak.
+- **Laporan `thr`** (FR-09): CSV penerima/ringkasan/belum
+  berhak+pengecualian, XLSX tiga lembar, PDF ringkasan; audit
+  unduhan. Panel dashboard THR mendekati hari raya belum terbit.
+
+Test konteks + LiveView UAT-42 (8/12 proporsional, penuh 14
+bulan, belum berhak 20 hari, Harian rata-rata, maker-checker,
+THR masuk bruto TER tidak dobel, payroll terbit duluan, Desember
+rekonsiliasi, ekspor teraudit, migrasi rollback + up di atas data
+lama): `test/hris/thr_test.exs` +
+`test/hris_web/live/thr_live_test.exs`.

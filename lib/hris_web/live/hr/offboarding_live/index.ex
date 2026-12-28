@@ -26,7 +26,8 @@ defmodule HrisWeb.Hr.OffboardingLive.Index do
       "notice_on" => "",
       "effective_on" => params["effective_on"] || "",
       "notify_employee" => "true",
-      "exit_reason_detail" => ""
+      "exit_reason_detail" => "",
+      "maternity_ack_reason" => ""
     }
 
     {:ok,
@@ -273,6 +274,18 @@ defmodule HrisWeb.Hr.OffboardingLive.Index do
               field={@start_form[:exit_reason_detail]}
               type="textarea"
               label="Rincian alasan (opsional, hanya HR manage)"
+              rows="2"
+            />
+          </div>
+          <div
+            :if={Enum.any?(@start_warnings, &(&1.kind == :maternity_leave))}
+            class="md:col-span-2 lg:col-span-3"
+            id="maternity-ack-field"
+          >
+            <.input
+              field={@start_form[:maternity_ack_reason]}
+              type="textarea"
+              label="Alasan melanjutkan meski peringatan cuti melahirkan/keguguran (wajib) [konfirmasi HR/ahli]"
               rows="2"
             />
           </div>

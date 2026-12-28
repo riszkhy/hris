@@ -18,6 +18,7 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
   alias Hris.Attendance
   alias Hris.Attendance.{Correction, Gps, Storage}
   alias Hris.Employees
+  alias Hris.Leave
 
   @impl true
   def mount(_params, _session, socket) do
@@ -65,7 +66,22 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
         status: filter["status"]
       )
     )
+    |> assign(
+      :special_leave_markers,
+      special_leave_markers(filter)
+    )
     |> load_queue()
+  end
+
+  # FR-21: penanda netral cuti khusus disetujui pada rentang filter
+  # (tanpa jenis persis/alasan/bukti).
+  defp special_leave_markers(filter) do
+    with %Date{} = from <- parse_date(filter["date_from"]),
+         %Date{} = to <- parse_date(filter["date_to"]) do
+      Leave.approved_special_in_range(from, to, department_id: filter["department_id"])
+    else
+      _ -> []
+    end
   end
 
   defp load_queue(socket) do
@@ -367,6 +383,26 @@ defmodule HrisWeb.Hr.AttendanceLive.Index do
           params={@filter}
         />
       </div>
+
+      <section
+        :if={@special_leave_markers != []}
+        id="special-leave-markers"
+        class="mt-4 rounded-box bg-base-200/60 p-4"
+      >
+        <h2 class="font-semibold">Cuti khusus pada rentang ini</h2>
+        <p class="text-sm text-base-content/70">
+          Penanda netral: hari cuti khusus disetujui bukan alpha dan bukan hadir.
+        </p>
+        <ul class="mt-2 space-y-1 text-sm">
+          <li :for={r <- @special_leave_markers} id={"special-leave-marker-#{r.id}"}>
+            <span class="badge badge-outline whitespace-nowrap">Cuti khusus</span>
+            {r.employee.name} ({r.employee.employee_code}) · {Calendar.strftime(
+              r.start_date,
+              "%d-%m-%Y"
+            )} – {Calendar.strftime(r.end_date, "%d-%m-%Y")}
+          </li>
+        </ul>
+      </section>
 
       <%!-- HP: kartu per baris rekap (poles mobile 16 Des 2026) --%>
       <div class="mt-3 space-y-3 md:hidden">

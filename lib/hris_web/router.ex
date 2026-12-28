@@ -301,6 +301,19 @@ defmodule HrisWeb.Router do
       live "/penggajian/konfigurasi-gaji", PayrollLive.SalaryConfig, :index
     end
 
+    # Sprint 23 FR-23: Rekap BPJS payroll.view ATAU payroll.manage
+    # (rincian per karyawan setara slip; pemeriksa approve-only
+    # tidak masuk). Sebelum /penggajian/:id agar "rekap-bpjs"
+    # tidak tertangkap sebagai id run.
+    live_session :require_bpjs_recap_view,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, ["payroll.view", "payroll.manage"]}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/penggajian/rekap-bpjs", BpjsRecapLive.Index, :index
+    end
+
     # Sprint 22 FR-20: payroll.view ATAU payroll.approve (pemeriksa
     # tanpa payroll.view hanya melihat snapshot total + perbandingan
     # di detail run, rincian slip tetap gate payroll.view di layar).
@@ -312,6 +325,10 @@ defmodule HrisWeb.Router do
       ] do
       live "/penggajian", PayrollLive.Index, :index
       live "/penggajian/tarif-lembur", PayrollLive.OvertimeRates, :index
+      # Sprint 23 FR-22: THR sebelum /penggajian/:id agar "thr"
+      # tidak tertangkap sebagai id run payroll.
+      live "/penggajian/thr", ThrLive.Index, :index
+      live "/penggajian/thr/:id", ThrLive.Show, :show
       live "/penggajian/:id", PayrollLive.Show, :show
     end
 
@@ -485,6 +502,9 @@ defmodule HrisWeb.Router do
 
     get "/impor-karyawan/template", EmployeeImportController, :template
     get "/penggajian/template-impor-pajak", TaxImportController, :template
+    # Bukti bayar rekap BPJS privat (FR-23): izin payroll.view/
+    # manage + audit sebelum kirim di controller.
+    get "/penggajian/rekap-bpjs/bukti/:id", BpjsProofController, :show
     get "/laporan/:report", ReportExportController, :download
   end
 

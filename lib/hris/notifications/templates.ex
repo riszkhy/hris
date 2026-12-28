@@ -55,8 +55,26 @@ defmodule Hris.Notifications.Templates do
 
   def leave_label(request), do: LeaveRequest.leave_type_label(request.leave_type)
 
+  @doc """
+  Label notifikasi/email (FR-21 §3.5): jenis sensitif (keguguran,
+  pendampingan keguguran, berduka) hanya disebut "Cuti khusus" —
+  jenis persisnya tidak masuk judul/isi/email.
+  """
+  def leave_notify_label(request) do
+    if LeaveRequest.sensitive?(request.leave_type) do
+      "Cuti khusus"
+    else
+      leave_label(request)
+    end
+  end
+
   def leave_when(request) do
-    "#{leave_label(request)} tanggal #{format_leave_dates(request.start_date, request.end_date)}"
+    "#{leave_notify_label(request)} tanggal #{format_leave_dates(request.start_date, request.end_date)}"
+  end
+
+  @doc "Kategori notifikasi pengajuan: cuti khusus terpisah (FR-21 §6)."
+  def leave_category(request) do
+    if LeaveRequest.special?(request.leave_type), do: "cuti_khusus", else: nil
   end
 
   @doc """

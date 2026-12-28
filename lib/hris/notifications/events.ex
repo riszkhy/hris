@@ -160,14 +160,14 @@ defmodule Hris.Notifications.Events do
 
   def leave_created(request) do
     employee = employee!(request.employee_id)
-    label = Templates.leave_label(request)
+    label = Templates.leave_notify_label(request)
     when_text = Templates.leave_when(request)
     sudden? = request.leave_type == "izin_mendadak"
 
     queue_notify(request, "leave.approve_hr", %{
       supervisor: %{
         event_type: "leave_pending_supervisor",
-        category: "approval",
+        category: leave_category(request, "approval"),
         title: "#{label} menunggu persetujuan",
         body:
           if(sudden?,
@@ -181,7 +181,7 @@ defmodule Hris.Notifications.Events do
       },
       hr_no_supervisor: %{
         event_type: "leave_pending_hr",
-        category: "approval",
+        category: leave_category(request, "approval"),
         title: "#{label} menunggu persetujuan HR",
         body:
           "Tanpa atasan: pengajuan #{when_text} dari #{employee.name} menunggu persetujuan HR.",
@@ -193,7 +193,7 @@ defmodule Hris.Notifications.Events do
       hr_diverted: fn supervisor_name ->
         %{
           event_type: "leave_pending_hr",
-          category: "approval",
+          category: leave_category(request, "approval"),
           title: "#{label} menunggu tahap atasan",
           body:
             "Atasan #{supervisor_name} belum punya akun aktif; pengajuan #{when_text} " <>
@@ -211,12 +211,14 @@ defmodule Hris.Notifications.Events do
     employee = employee!(request.employee_id)
     when_text = Templates.leave_when(request)
 
-    if request.leave_type == "izin_mendadak" do
-      # C6: izin mendadak cukup atasan, final. HR tidak dikabari.
+    if supervisor_final?(request) do
+      # C6 + FR-21: izin mendadak / cuti khusus jalur atasan_saja
+      # (berduka, pendampingan) final di atasan. HR tidak dikabari
+      # sebagai antrean; HR tetap melihat di riwayat/panel.
       applicant_decision(employee, actor_user_id, %{
         event_type: "leave_approved_supervisor",
-        category: "keputusan",
-        title: "Izin mendadak disetujui",
+        category: leave_category(request, "keputusan"),
+        title: "#{Templates.leave_notify_label(request)} disetujui",
         body: "Pengajuan #{when_text} Anda disetujui atasan.",
         path: "/cuti-saya",
         entity_type: "leave_request",
@@ -230,8 +232,8 @@ defmodule Hris.Notifications.Events do
           "leave.approve_hr",
           %{
             event_type: "leave_pending_hr",
-            category: "approval",
-            title: "#{Templates.leave_label(request)} menunggu persetujuan HR",
+            category: leave_category(request, "approval"),
+            title: "#{Templates.leave_notify_label(request)} menunggu persetujuan HR",
             body:
               "Pengajuan #{when_text} dari #{employee.name} disetujui atasan " <>
                 "dan menunggu persetujuan HR.",
@@ -248,8 +250,8 @@ defmodule Hris.Notifications.Events do
           employee.id,
           %{
             event_type: "leave_approved_supervisor",
-            category: "keputusan",
-            title: "#{Templates.leave_label(request)} disetujui atasan",
+            category: leave_category(request, "keputusan"),
+            title: "#{Templates.leave_notify_label(request)} disetujui atasan",
             body: "Pengajuan #{when_text} Anda disetujui atasan, menunggu persetujuan HR.",
             path: "/cuti-saya",
             entity_type: "leave_request",
@@ -268,8 +270,8 @@ defmodule Hris.Notifications.Events do
 
     applicant_decision(employee, actor_user_id, %{
       event_type: "leave_rejected_supervisor",
-      category: "keputusan",
-      title: "#{Templates.leave_label(request)} ditolak atasan",
+      category: leave_category(request, "keputusan"),
+      title: "#{Templates.leave_notify_label(request)} ditolak atasan",
       body:
         "Pengajuan #{Templates.leave_when(request)} Anda ditolak atasan. " <>
           "Alasan: #{request.rejection_reason}",
@@ -285,8 +287,8 @@ defmodule Hris.Notifications.Events do
 
     applicant_decision(employee, actor_user_id, %{
       event_type: "leave_approved_hr",
-      category: "keputusan",
-      title: "#{Templates.leave_label(request)} disetujui",
+      category: leave_category(request, "keputusan"),
+      title: "#{Templates.leave_notify_label(request)} disetujui",
       body: "Pengajuan #{Templates.leave_when(request)} Anda disetujui HR.",
       path: "/cuti-saya",
       entity_type: "leave_request",
@@ -300,8 +302,8 @@ defmodule Hris.Notifications.Events do
 
     applicant_decision(employee, actor_user_id, %{
       event_type: "leave_rejected_hr",
-      category: "keputusan",
-      title: "#{Templates.leave_label(request)} ditolak HR",
+      category: leave_category(request, "keputusan"),
+      title: "#{Templates.leave_notify_label(request)} ditolak HR",
       body:
         "Pengajuan #{Templates.leave_when(request)} Anda ditolak HR. " <>
           "Alasan: #{request.rejection_reason}",
@@ -309,6 +311,75 @@ defmodule Hris.Notifications.Events do
       entity_type: "leave_request",
       entity_id: request.id,
       dedupe_key: "leave_rejected_hr:#{request.id}"
+    })
+  end
+
+  # FR-21 §6: kategori cuti_khusus untuk jenis khusus; jenis lama
+  # tetap approval/keputusan supaya perilaku lama tidak berubah.
+  defp leave_category(request, fallback) do
+    Templates.leave_category(request) || fallback
+  end
+
+  @doc "Final di atasan: izin mendadak atau snapshot jalur atasan_saja (FR-21)."
+  def supervisor_final?(request) do
+    request.leave_type == "izin_mendadak" or
+      get_in(request.config_snapshot || %{}, ["approval_flow"]) == "atasan_saja"
+  end
+
+  @doc "Pembatalan cuti khusus: kabar ke karyawan (bila HR membatalkan) atau HR (bila karyawan membatalkan)."
+  def leave_cancelled(request, actor_user_id) do
+    employee = employee!(request.employee_id)
+    when_text = Templates.leave_when(request)
+
+    if employee.user_id == actor_user_id do
+      notify_permission_holders(
+        "leave.approve_hr",
+        %{
+          event_type: "leave_cancelled",
+          category: "cuti_khusus",
+          title: "#{Templates.leave_notify_label(request)} dibatalkan karyawan",
+          body: "Pengajuan #{when_text} dari #{employee.name} dibatalkan karyawan.",
+          email_body:
+            "Pengajuan cuti khusus tanggal #{Templates.format_leave_dates(request.start_date, request.end_date)} dibatalkan karyawan. Buka halaman Cuti untuk rincian.",
+          path: "/hr/cuti",
+          entity_type: "leave_request",
+          entity_id: request.id,
+          dedupe_key: "leave_cancelled:#{request.id}"
+        },
+        exclude_user_ids: [actor_user_id]
+      )
+    else
+      applicant_decision(employee, actor_user_id, %{
+        event_type: "leave_cancelled",
+        category: "cuti_khusus",
+        title: "#{Templates.leave_notify_label(request)} dibatalkan",
+        body: "Pengajuan #{when_text} Anda dibatalkan HR. Alasan: #{request.cancellation_reason}",
+        email_body:
+          "Pengajuan cuti khusus tanggal #{Templates.format_leave_dates(request.start_date, request.end_date)} Anda dibatalkan HR. Buka Cuti Saya untuk rincian.",
+        path: "/cuti-saya",
+        entity_type: "leave_request",
+        entity_id: request.id,
+        dedupe_key: "leave_cancelled:#{request.id}"
+      })
+    end
+  end
+
+  @doc "HR mengubah tanggal mulai cuti khusus sebelum final: kabar ke karyawan, netral di email."
+  def leave_dates_changed(request, actor_user_id) do
+    employee = employee!(request.employee_id)
+
+    applicant_decision(employee, actor_user_id, %{
+      event_type: "leave_dates_changed",
+      category: "cuti_khusus",
+      title: "Tanggal #{Templates.leave_notify_label(request)} diubah HR",
+      body:
+        "Tanggal pengajuan Anda diubah menjadi #{Templates.format_leave_dates(request.start_date, request.end_date)}.",
+      email_body:
+        "Tanggal pengajuan cuti khusus Anda diubah HR menjadi #{Templates.format_leave_dates(request.start_date, request.end_date)}. Buka Cuti Saya untuk rincian.",
+      path: "/cuti-saya",
+      entity_type: "leave_request",
+      entity_id: request.id,
+      dedupe_key: "leave_dates_changed:#{request.id}:#{request.start_date}"
     })
   end
 
@@ -548,6 +619,183 @@ defmodule Hris.Notifications.Events do
     results =
       Enum.map(["payroll.approve", "payroll.manage"], fn permission ->
         notify_permission_holders(permission, attrs, exclude_user_ids: [actor_user_id])
+      end)
+
+    Notifications.merge_results(results)
+  end
+
+  @doc """
+  Pengingat rekap BPJS belum terbayar H+3/H+7 sesudah payday
+  (FR-23 Sprint 23 §5.3) -> pemegang `payroll.manage`, kategori
+  `payroll`, tanpa nominal. Pengingat relatif tanggal gajian,
+  bukan klaim tenggat hukum setor BPJS.
+  """
+  def bpjs_recap_reminder(run, institution, offset) do
+    label = Hris.Bpjs.Recap.institution_label(institution)
+
+    notify_permission_holders("payroll.manage", %{
+      event_type: "bpjs_recap_reminder",
+      category: "payroll",
+      title: "Rekap #{label} belum ditandai terbayar (H+#{offset})",
+      body:
+        "Rekap #{label} periode gajian #{Templates.format_date(run.payday_date)} " <>
+          "belum ditandai terbayar (H+#{offset} sesudah tanggal gajian). " <>
+          "Pengingat ini relatif terhadap tanggal gajian, bukan tenggat hukum. " <>
+          "Buka Rekap BPJS untuk memeriksa dan menandai terbayar.",
+      email_body:
+        "Ada rekap BPJS yang belum ditandai terbayar. " <>
+          "Buka halaman Penggajian → Rekap BPJS untuk memeriksanya.",
+      path: "/hr/penggajian/rekap-bpjs?run_id=#{run.id}",
+      entity_type: "payroll_run",
+      entity_id: run.id,
+      dedupe_key: "bpjs_recap_reminder:#{run.id}:#{institution}:H+#{offset}"
+    })
+  end
+
+  ## THR (FR-22 Sprint 23 §6, kategori thr)
+  # Email tidak pernah memuat nominal THR; alasan penolakan hanya
+  # in-app untuk maker.
+
+  @doc "Run THR diajukan -> pemegang payroll.approve (bukan maker/pengaju)."
+  def thr_run_submitted(run, actor_user_id) do
+    notify_permission_holders(
+      "payroll.approve",
+      %{
+        event_type: "thr_run_submitted",
+        category: "thr",
+        title: "THR menunggu persetujuan Anda",
+        body:
+          "Run THR #{run.holiday_name} #{run.year} (hari raya " <>
+            "#{Templates.format_date(run.holiday_date)}, tanggal bayar " <>
+            "#{Templates.format_date(run.payment_date)}) diajukan untuk " <>
+            "persetujuan. Periksa snapshot total, pengecualian, daftar " <>
+            "belum berhak, dan perbandingan run THR sebelumnya.",
+        email_body:
+          "Ada run THR yang menunggu persetujuan Anda. " <>
+            "Buka halaman Penggajian → THR untuk memeriksanya.",
+        path: "/hr/penggajian/thr/#{run.id}",
+        entity_type: "thr_run",
+        entity_id: run.id,
+        dedupe_key: "thr_run_submitted:#{run.id}:#{run.submitted_at}"
+      },
+      exclude_user_ids: [actor_user_id]
+    )
+  end
+
+  @doc "Run THR disetujui -> maker + pemegang payroll.manage."
+  def thr_run_approved(run, actor_user_id) do
+    thr_decision_notify(run, actor_user_id, %{
+      event_type: "thr_run_approved",
+      title: "THR disetujui pemeriksa",
+      body:
+        "Run THR #{run.holiday_name} #{run.year} disetujui pemeriksa " <>
+          "dan siap diterbitkan (penyetuju tidak menerbitkan).",
+      dedupe_key: "thr_run_approved:#{run.id}:#{run.approved_at}"
+    })
+  end
+
+  @doc "Run THR ditolak -> maker + payroll.manage; alasan di in-app saja."
+  def thr_run_rejected(run, actor_user_id, reason) do
+    thr_decision_notify(run, actor_user_id, %{
+      event_type: "thr_run_rejected",
+      title: "THR ditolak pemeriksa, kembali draf",
+      body:
+        "Run THR #{run.holiday_name} #{run.year} ditolak pemeriksa " <>
+          "dan kembali draf. Alasan: #{reason}",
+      dedupe_key: "thr_run_rejected:#{run.id}:#{System.unique_integer([:positive])}"
+    })
+  end
+
+  defp thr_decision_notify(run, actor_user_id, attrs) do
+    attrs =
+      Map.merge(
+        %{
+          category: "thr",
+          email_body:
+            "Ada keputusan pemeriksa atas run THR. " <>
+              "Buka halaman Penggajian → THR untuk melihatnya.",
+          path: "/hr/penggajian/thr/#{run.id}",
+          entity_type: "thr_run",
+          entity_id: run.id
+        },
+        attrs
+      )
+
+    maker_ids =
+      [run.created_by_id, run.last_edited_by_id]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> Enum.reject(&(&1 == actor_user_id))
+
+    {:ok, maker_result} = Notifications.notify(maker_ids, attrs)
+
+    manage_result =
+      notify_permission_holders("payroll.manage", attrs, exclude_user_ids: [actor_user_id])
+
+    Notifications.merge_results([
+      Map.put(maker_result, :skipped_without_account, 0),
+      manage_result
+    ])
+  end
+
+  @doc """
+  Slip THR terbit -> karyawan penerima. Tanpa nominal di in-app
+  maupun email; catatan pajak ada di slip THR karyawan.
+  """
+  def thr_payslips_published(run, payslips) do
+    attrs = %{
+      event_type: "thr_payslip_published",
+      category: "thr",
+      title: "Slip THR #{run.holiday_name} #{run.year} sudah terbit",
+      body:
+        "Slip THR #{run.holiday_name} #{run.year} sudah terbit " <>
+          "(tanggal bayar #{Templates.format_date(run.payment_date)}). " <>
+          "Buka Slip Gaji Saya untuk melihatnya. PPh 21 THR dipotong " <>
+          "bersama gaji bulan pembayaran, bukan di slip THR.",
+      email_body: "Slip THR Anda sudah terbit. Buka Slip Gaji Saya untuk melihatnya.",
+      path: "/slip-gaji-saya",
+      entity_type: "thr_run",
+      entity_id: run.id,
+      dedupe_key: "thr_payslip_published:#{run.id}"
+    }
+
+    payslips
+    |> Enum.map(fn payslip ->
+      {:ok, result} = Notifications.notify_employee(payslip.employee_id, attrs)
+      result
+    end)
+    |> Notifications.merge_results()
+  end
+
+  @doc """
+  Pengingat H-30/H-14/H-7 hari raya bila belum ada run THR terbit
+  untuk hari raya itu (FR-22 §4.1) -> payroll.manage +
+  payroll.approve, dedupe per run + jarak. Tanggal hari raya
+  diisi HR di run; tanpa run sistem tidak mengarang tanggal.
+  """
+  def thr_reminder(run, offset) do
+    attrs = %{
+      event_type: "thr_reminder",
+      category: "thr",
+      title: "THR #{run.holiday_name} #{run.year} belum terbit (H-#{offset})",
+      body:
+        "Hari raya #{run.holiday_name} #{Templates.format_date(run.holiday_date)} " <>
+          "tinggal #{offset} hari dan belum ada run THR terbit untuk " <>
+          "hari raya itu. Tanggal bayar run ini " <>
+          "#{Templates.format_date(run.payment_date)} (paling lambat H-7). " <>
+          "Buka Penggajian → THR untuk menuntaskannya.",
+      email_body:
+        "Ada run THR yang belum terbit menjelang hari raya. " <>
+          "Buka halaman Penggajian → THR untuk memeriksanya.",
+      path: "/hr/penggajian/thr/#{run.id}",
+      entity_type: "thr_run",
+      entity_id: run.id,
+      dedupe_key: "thr_reminder:#{run.id}:H-#{offset}"
+    }
+
+    results =
+      Enum.map(["payroll.manage", "payroll.approve"], fn permission ->
+        notify_permission_holders(permission, attrs)
       end)
 
     Notifications.merge_results(results)

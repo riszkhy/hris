@@ -106,14 +106,16 @@ defmodule HrisWeb.LeaveLiveTest do
       assert key =~ "doctor-notes/"
     end
 
-    test "Harian melihat catatan TBD dan tidak ada form", %{conn: conn} do
+    test "Harian melihat catatan TBD tahunan tetapi form cuti khusus ada (FR-21)", %{conn: conn} do
       user = user_with_role_fixture("karyawan")
       _daily = employee_fixture(%{status: "harian", user_id: user.id})
       conn = log_in_user(conn, user)
 
-      {:ok, view, _html} = live(conn, ~p"/cuti-saya")
+      {:ok, view, html} = live(conn, ~p"/cuti-saya")
       assert has_element?(view, "#daily-leave-tbd-note")
-      refute has_element?(view, "#leave-form")
+      assert has_element?(view, "#leave-form")
+      assert html =~ "cuti khusus tetap bisa diajukan"
+      refute html =~ ~s(value="tahunan")
     end
 
     test "probation melihat catatan blokir cuti", %{conn: conn} do

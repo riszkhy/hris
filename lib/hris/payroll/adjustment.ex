@@ -11,7 +11,9 @@ defmodule Hris.Payroll.Adjustment do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @categories ~w(rapel bonus_insentif potongan_lain koreksi_periode_lalu lainnya)
+  # `thr` hanya baris otomatis sistem dari slip THR terbit
+  # (FR-22 §4.4), tidak bisa dibuat/diubah/ditarik manual.
+  @categories ~w(rapel bonus_insentif potongan_lain koreksi_periode_lalu lainnya thr)
   @kinds ~w(penambah pengurang)
 
   schema "payroll_adjustments" do
@@ -22,10 +24,12 @@ defmodule Hris.Payroll.Adjustment do
     field :taxable, :boolean, default: true
     field :reason, :string
     field :source_payday_date, :date
+    field :thr_tax_correction, :boolean, default: false
     field :deleted_at, :utc_datetime
     field :delete_reason, :string
 
     belongs_to :payroll_run, Hris.Payroll.Run
+    belongs_to :thr_payslip, Hris.Thr.Payslip
     belongs_to :employee, Hris.Employees.Employee
     belongs_to :created_by, Hris.Accounts.User
     belongs_to :updated_by, Hris.Accounts.User
@@ -43,6 +47,7 @@ defmodule Hris.Payroll.Adjustment do
   def category_label("potongan_lain"), do: "Potongan lain"
   def category_label("koreksi_periode_lalu"), do: "Koreksi periode lalu"
   def category_label("lainnya"), do: "Lainnya"
+  def category_label("thr"), do: "THR"
   def category_label(other), do: other
 
   def kind_label("penambah"), do: "Penambah"
@@ -61,6 +66,8 @@ defmodule Hris.Payroll.Adjustment do
       :taxable,
       :reason,
       :source_payday_date,
+      :thr_payslip_id,
+      :thr_tax_correction,
       :created_by_id,
       :updated_by_id,
       :deleted_at,
@@ -83,6 +90,8 @@ defmodule Hris.Payroll.Adjustment do
     |> validate_number(:amount, greater_than: 0)
     |> assoc_constraint(:payroll_run)
     |> assoc_constraint(:employee)
+    |> assoc_constraint(:thr_payslip)
+    |> unique_constraint(:thr_payslip_id, name: :payroll_adjustments_thr_payslip_unique)
     |> check_constraint(:category, name: :payroll_adjustments_category_valid)
     |> check_constraint(:kind, name: :payroll_adjustments_kind_valid)
     |> check_constraint(:amount, name: :payroll_adjustments_amount_positive)

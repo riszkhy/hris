@@ -130,6 +130,12 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
             if(result.adjustments_kept > 0,
               do: ". #{result.adjustments_kept} penyesuaian bernama dipertahankan",
               else: ""
+            ) <>
+            if(Map.get(result, :thr_adjustments_created, 0) > 0,
+              do:
+                ". #{result.thr_adjustments_created} baris THR terbit masuk " <>
+                  "bruto masa pajak bulan ini",
+              else: ""
             ) <> "."
 
         {:noreply, socket |> put_flash(:info, message) |> reload()}
@@ -185,6 +191,21 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
            socket,
            :error,
            "Ada penyesuaian tanpa slip. Buat slipnya (lengkapi konfigurasi + generate) atau tarik penyesuaiannya."
+         )}
+
+      {:error, {:thr_not_included, pending}} ->
+        names =
+          pending
+          |> Enum.map(& &1.employee.name)
+          |> Enum.uniq()
+          |> Enum.join(", ")
+
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "THR terbit bulan ini belum masuk bruto payroll: #{names}. " <>
+             "Generate ulang slip agar baris THR masuk, baru ajukan."
          )}
 
       {:error, :locked} ->
@@ -790,7 +811,34 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
           ]}
           pdf_note="PDF rekap masa ringkas; BPMP/BPA1/BP21 siap converter (kolom identitas dikosongkan, cocokkan template resmi Coretax) hanya CSV/XLSX."
         />
+        <.report_export_button
+          id="unduh-laporan-bpjs"
+          report="bpjs"
+          params={%{"run_id" => @run.id}}
+          datasets={[{"ringkasan", "Ringkasan Lembaga"}, {"karyawan", "Per Karyawan"}]}
+          pdf_note="PDF ringkasan per lembaga saja; rincian per karyawan hanya CSV/XLSX. Tanpa nomor kepesertaan."
+        />
       </div>
+
+      <p
+        :if={
+          Hris.Authorization.can?(@current_scope.user, "payroll.view") ||
+            Hris.Authorization.can?(@current_scope.user, "payroll.manage")
+        }
+        class="mt-3 text-sm"
+      >
+        Rekap iuran BPJS periode ini (Kesehatan vs Ketenagakerjaan, status terbayar):
+        <.link
+          navigate={~p"/hr/penggajian/rekap-bpjs?run_id=#{@run.id}"}
+          id="run-bpjs-recap-link"
+          class="link"
+        >
+          Buka Rekap BPJS
+        </.link>
+        <span :if={@run.status != "published"} class="opacity-70">
+          (pratinjau belum terbit, belum bisa ditandai terbayar)
+        </span>
+      </p>
 
       <div :if={@missing != []} id="missing-config-list" class="alert alert-warning mt-3">
         <div>
@@ -893,6 +941,12 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
               >
                 Ditarik
               </span>
+              <span
+                :if={adjustment.thr_tax_correction}
+                class="badge badge-warning h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+              >
+                Koreksi masa pajak THR
+              </span>
             </p>
             <p class="mt-1 text-sm">
               {adjustment.label}: {rp(adjustment.amount)} ({if adjustment.taxable,
@@ -907,7 +961,10 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
               Ditarik: {adjustment.delete_reason}
             </p>
             <div
-              :if={is_nil(adjustment.deleted_at) && @run.status == "draft" && @can_manage}
+              :if={
+                is_nil(adjustment.deleted_at) && is_nil(adjustment.thr_payslip_id) &&
+                  @run.status == "draft" && @can_manage
+              }
               class="mt-2 flex flex-wrap items-end gap-2"
             >
               <button
@@ -963,7 +1020,7 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
             <span class="label-text">Kategori</span>
             <select name="adjustment[category]" class="select select-bordered min-h-11">
               <option
-                :for={category <- Adjustment.categories()}
+                :for={category <- Adjustment.categories() -- ["thr"]}
                 value={category}
                 selected={category == @adjustment_form[:category].value}
               >

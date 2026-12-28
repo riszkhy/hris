@@ -130,6 +130,15 @@ defmodule Hris.Notifications.Workers.Reminders do
         today |> Hris.Payroll.send_tax_completeness_summary() |> stringify_counts(),
       "correction_weekly_summary" =>
         Attendance.send_weekly_correction_summary(today, now) |> stringify_counts(),
+      # Sprint 23 FR-21: bukti menyusul >14 hari, H-7 melahirkan
+      # mulai (HR), H-3 kembali bekerja cuti khusus panjang.
+      "special_leave" => today |> Hris.Leave.send_special_reminders() |> stringify_counts(),
+      # Sprint 23 FR-23: rekap BPJS belum terbayar H+3/H+7 payday
+      # ke payroll.manage (pengingat relatif, bukan tenggat hukum).
+      "bpjs_recap" => today |> Hris.Bpjs.send_reminders() |> stringify_counts(),
+      # Sprint 23 FR-22: THR belum terbit H-30/H-14/H-7 hari raya
+      # (tanggal diisi HR di run) ke payroll.manage + approve.
+      "thr" => today |> Hris.Thr.send_reminders() |> stringify_counts(),
       "retention_deleted" => retention(today, now)
     }
 
@@ -476,8 +485,8 @@ defmodule Hris.Notifications.Workers.Reminders do
 
             attrs = %{
               event_type: "queue_reminder",
-              category: "approval",
-              title: "Pengingat: #{Templates.leave_label(request)} menunggu persetujuan",
+              category: Templates.leave_category(request) || "approval",
+              title: "Pengingat: #{Templates.leave_notify_label(request)} menunggu persetujuan",
               body:
                 "Pengajuan #{Templates.leave_when(request)} dari #{employee.name} " <>
                   "sudah menunggu #{days} hari di tahap #{stage_label(request.status)}.",

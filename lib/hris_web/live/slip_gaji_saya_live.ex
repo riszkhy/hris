@@ -4,7 +4,10 @@ defmodule HrisWeb.SlipGajiSayaLive do
   yang login. Slip draf dan slip karyawan lain tidak pernah tampil.
   Rincian BPJS porsi karyawan vs perusahaan ditampilkan terpisah;
   rincian PPh 21 TER/rekonsiliasi (Sprint 19 FR-17) ditampilkan
-  dari snapshot slip.
+  dari snapshot slip. Slip THR terbit (FR-22 Sprint 23) tampil
+  berdampingan berlabel jelas dengan catatan pajak bulan
+  pembayaran; baris THR di slip gaji bulan itu adalah nominal
+  yang sama masuk bruto TER.
   """
   use HrisWeb, :live_view
 
@@ -12,6 +15,7 @@ defmodule HrisWeb.SlipGajiSayaLive do
 
   alias Hris.Payroll
   alias Hris.Scheduling
+  alias Hris.Thr
 
   @impl true
   def mount(params, _session, socket) do
@@ -28,11 +32,15 @@ defmodule HrisWeb.SlipGajiSayaLive do
         true -> List.first(payslips)
       end
 
+    thr_payslips =
+      if employee, do: Thr.list_published_payslips_for_employee(employee.id), else: []
+
     {:ok,
      socket
      |> assign(:page_title, "Slip Gaji Saya")
      |> assign(:employee, employee)
      |> assign(:payslips, payslips)
+     |> assign(:thr_payslips, thr_payslips)
      |> assign(:selected, selected)
      |> assign(:adjustments, adjustments_for(selected))}
   end
@@ -71,10 +79,52 @@ defmodule HrisWeb.SlipGajiSayaLive do
         </p>
       </div>
 
-      <div :if={@employee && @payslips == []} id="no-payslips" class="card bg-base-200 p-4">
+      <div
+        :if={@employee && @payslips == [] && @thr_payslips == []}
+        id="no-payslips"
+        class="card bg-base-200 p-4"
+      >
         <p class="font-semibold">Belum ada slip gaji terbit.</p>
         <p>Slip tampil di sini setelah HR menerbitkan payroll periode itu.</p>
       </div>
+
+      <section :if={@thr_payslips != []} id="thr-payslips" class="space-y-3">
+        <h2 class="text-lg font-semibold">Slip THR</h2>
+        <article
+          :for={slip <- @thr_payslips}
+          id={"thr-payslip-#{slip.id}"}
+          class="card bg-base-200 p-4 space-y-2"
+        >
+          <p class="flex flex-wrap items-center gap-2">
+            <span class="font-semibold">
+              Slip THR {slip.thr_run.holiday_name} {slip.thr_run.year}
+            </span>
+            <span class="badge badge-outline h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium">
+              Slip THR
+            </span>
+            <span
+              :if={slip.manual_addition}
+              class="badge badge-warning h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+            >
+              Tambah manual pasca-PHK
+            </span>
+          </p>
+          <.list>
+            <:item title="Hari raya">{fmt_date(slip.thr_run.holiday_date)}</:item>
+            <:item title="Tanggal bayar">{fmt_date(slip.thr_run.payment_date)}</:item>
+            <:item title="Masa kerja">{slip.service_months} bulan</:item>
+            <:item title="Dasar upah sebulan">{rp(slip.wage_base_amount || 0)}</:item>
+            <:item title="Rumus">{Thr.Payslip.formula_label(slip, slip.thr_run.multiplier_bp)}</:item>
+            <:item title="Nominal THR (bruto)">
+              <span class="font-bold" id={"thr-amount-#{slip.id}"}>{rp(slip.final_amount)}</span>
+            </:item>
+          </.list>
+          <p class="text-sm opacity-80" id={"thr-tax-note-#{slip.id}"}>
+            {Thr.tax_note(slip.thr_run)}
+          </p>
+          <p :if={slip.basis_note} class="text-sm opacity-80">{slip.basis_note}</p>
+        </article>
+      </section>
 
       <div :if={@payslips != []} class="space-y-4">
         <div class="flex flex-wrap gap-2" id="payslip-periods">

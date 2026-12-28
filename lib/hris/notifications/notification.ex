@@ -56,9 +56,14 @@ defmodule Hris.Notifications.Notification do
     payroll_run_submitted payroll_run_approved payroll_run_rejected
     payroll_run_withdrawn payroll_rates_changed
     tax_completeness_summary correction_queue_weekly_summary
+    leave_cancelled leave_evidence_reminder
+    leave_maternity_start_reminder leave_return_reminder leave_dates_changed
+    bpjs_recap_reminder
+    thr_run_submitted thr_run_approved thr_run_rejected
+    thr_payslip_published thr_reminder
   )
 
-  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3 payroll)
+  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3 payroll cuti_khusus thr)
 
   schema "notifications" do
     field :event_type, :string
@@ -95,6 +100,8 @@ defmodule Hris.Notifications.Notification do
   def category_label("tukar_shift"), do: "Tukar Shift"
   def category_label("k3"), do: "K3"
   def category_label("payroll"), do: "Payroll"
+  def category_label("cuti_khusus"), do: "Cuti Khusus"
+  def category_label("thr"), do: "THR"
   def category_label(other), do: other
 
   def changeset(notification, attrs) do

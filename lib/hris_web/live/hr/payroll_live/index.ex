@@ -207,6 +207,20 @@ defmodule HrisWeb.Hr.PayrollLive.Index do
           Alur maker-checker: draf → menunggu persetujuan → disetujui → terbit.
         </:subtitle>
         <:actions>
+          <.link
+            :if={
+              Hris.Authorization.can?(@current_scope.user, "payroll.view") ||
+                Hris.Authorization.can?(@current_scope.user, "payroll.manage")
+            }
+            navigate={~p"/hr/penggajian/rekap-bpjs"}
+            id="payroll-bpjs-recap-link"
+            class="btn btn-outline"
+          >
+            Rekap BPJS
+          </.link>
+          <.link navigate={~p"/hr/penggajian/thr"} id="payroll-thr-link" class="btn btn-outline">
+            THR
+          </.link>
           <.link navigate={~p"/hr/penggajian/tarif-lembur"} class="btn btn-outline">
             Tarif Lembur
           </.link>
@@ -316,6 +330,18 @@ defmodule HrisWeb.Hr.PayrollLive.Index do
         </p>
         <p :if={@tax_completeness.npwp_missing != []} id="tax-npwp-missing" class="text-sm">
           Tanpa NPWP/NIK valid: {Enum.map_join(@tax_completeness.npwp_missing, ", ", & &1.name)}
+        </p>
+        <p
+          :if={@tax_completeness.thr_missing_profile != []}
+          id="tax-thr-missing-profile"
+          class="text-sm font-medium text-error"
+        >
+          Penerima THR terbit tanpa profil pajak: {Enum.map_join(
+            @tax_completeness.thr_missing_profile,
+            ", ",
+            & &1.name
+          )} — slip THR tetap terbit, payroll bulan pembayaran THR incomplete
+          sampai profil dilengkapi.
         </p>
 
         <div id="tax-import" class="border-t border-base-300 pt-3 space-y-2">

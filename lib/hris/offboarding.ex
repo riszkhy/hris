@@ -450,7 +450,8 @@ defmodule Hris.Offboarding do
          %Employee{} = employee <- get_employee(employee_id),
          {:ok, exit_type} <- parse_exit_type(attrs["exit_type"]),
          {:ok, effective_on} <- parse_required_date(attrs["effective_on"]),
-         {:ok, notice_on} <- parse_optional_date(attrs["notice_on"]) do
+         {:ok, notice_on} <- parse_optional_date(attrs["notice_on"]),
+         :ok <- ensure_maternity_ack(employee_id, effective_on, attrs) do
       notify_employee =
         exit_type != "meninggal" and parse_boolean(attrs["notify_employee"], true)
 
@@ -460,12 +461,29 @@ defmodule Hris.Offboarding do
           effective_on: effective_on,
           notice_on: notice_on,
           exit_reason_detail: trim_or_nil(attrs["exit_reason_detail"]),
-          notify_employee: notify_employee
+          notify_employee: notify_employee,
+          maternity_ack_reason: trim_or_nil(attrs["maternity_ack_reason"])
         })
       end)
     else
       nil -> {:error, :employee_not_found}
       {:error, _} = error -> error
+    end
+  end
+
+  # FR-21 §3.3: peringatan keras, bukan blokir mutlak — lanjut
+  # wajib alasan tercatat.
+  defp ensure_maternity_ack(employee_id, effective_on, attrs) do
+    case Leave.maternity_offboarding_warning(employee_id, effective_on) do
+      nil ->
+        :ok
+
+      _warning ->
+        if trim_or_nil(attrs["maternity_ack_reason"]) do
+          :ok
+        else
+          {:error, :maternity_ack_reason_required}
+        end
     end
   end
 
@@ -544,7 +562,13 @@ defmodule Hris.Offboarding do
 
         history =
           insert_history!(offboarding, nil, actor, "dimulai", nil, "berjalan",
-            detail: "Dimulai manual oleh HR"
+            detail:
+              if(params.maternity_ack_reason,
+                do:
+                  "Dimulai manual oleh HR. Peringatan cuti melahirkan/keguguran " <>
+                    "dilanjutkan beralasan: #{params.maternity_ack_reason}",
+                else: "Dimulai manual oleh HR"
+              )
           )
 
         offboarding = preload_offboarding(offboarding)
@@ -581,7 +605,8 @@ defmodule Hris.Offboarding do
         subordinates_warning(employee),
         approval_queue_warning(employee),
         future_approved_warning(employee, effective_on),
-        onboarding_warning(employee)
+        onboarding_warning(employee),
+        Leave.maternity_offboarding_warning(employee.id, effective_on)
       ]
       |> Enum.reject(&is_nil/1)
     else

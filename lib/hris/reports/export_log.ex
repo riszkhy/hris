@@ -15,7 +15,7 @@ defmodule Hris.Reports.ExportLog do
               onboarding onboarding_tugas offboarding offboarding_tugas
               tukar_shift tukar_shift_distribusi
               pph21 pph21_bpmp pph21_bpa1 pph21_bp21 pph21_tahunan
-              k3 k3_capa k3_statistik)
+              k3 k3_capa k3_statistik bpjs bpjs_ringkasan thr thr_ringkasan thr_belum_berhak)
   @formats ~w(csv xlsx pdf)
 
   schema "report_export_logs" do
