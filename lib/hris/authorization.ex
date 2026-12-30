@@ -65,7 +65,11 @@ defmodule Hris.Authorization do
     {"k3.report", "Laporkan insiden/near-miss/kondisi tidak aman K3 + Laporan Saya", "K3"},
     {"k3.view", "Lihat statistik & daftar ringkas K3 + panel (tanpa rincian korban)", "K3"},
     {"k3.manage", "Triase/investigasi/CAPA/tutup laporan K3, lihat rincian korban/foto/pelapor",
-     "K3"}
+     "K3"},
+    # Sprint 24 FR-24/25: reimbursement + fondasi kasbon (43 -> 45).
+    {"reimbursement.manage", "Kelola kategori, periksa/setujui/cairkan klaim reimbursement",
+     "Reimbursement & Kasbon"},
+    {"loans.manage", "Kelola kasbon/pinjaman karyawan (FR-25)", "Reimbursement & Kasbon"}
   ]
 
   @permission_keys Enum.map(@permissions, &elem(&1, 0))

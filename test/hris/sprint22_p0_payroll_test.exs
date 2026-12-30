@@ -29,8 +29,10 @@ defmodule Hris.Sprint22P0PayrollTest do
     correction
   end
 
-  defp age_correction!(correction, seconds_ago) do
-    inserted_at = DateTime.add(DateTime.utc_now(:second), -seconds_ago, :second)
+  defp age_correction!(correction, seconds_ago, base \\ nil) do
+    # Base eksplisit supaya test bertanggal tetap tidak rusak
+    # saat kalender nyata melewati tanggal tetapnya.
+    inserted_at = DateTime.add(base || DateTime.utc_now(:second), -seconds_ago, :second)
 
     Repo.update_all(
       from(c in Attendance.Correction, where: c.id == ^correction.id),
@@ -185,10 +187,9 @@ defmodule Hris.Sprint22P0PayrollTest do
     test "ringkasan mingguan sesudah pengingat ketiga, dedupe minggu ISO, tanpa nama di email" do
       %{hr_user: _hr_user} = hr_user_and_employee()
       %{employee: employee} = employee_with_pagi_shift()
-      correction_fixture(employee, ~D[2026-12-01]) |> age_correction!(8 * 86_400)
-
       today = ~D[2026-12-27]
       now = jakarta_utc(today, ~T[08:00:00])
+      correction_fixture(employee, ~D[2026-12-01]) |> age_correction!(8 * 86_400, now)
 
       assert %{created: created} = Attendance.send_weekly_correction_summary(today, now)
       assert created >= 1
@@ -692,7 +693,7 @@ defmodule Hris.Sprint22P0PayrollTest do
 
     test "permission 43, approve/rates tidak disisipkan ke HR bawaan, role finance contoh" do
       Roles.seed_builtin!()
-      assert length(Authorization.permission_keys()) == 43
+      assert length(Authorization.permission_keys()) == 45
       assert "payroll.approve" in Authorization.permission_keys()
       assert "payroll.rates" in Authorization.permission_keys()
 
@@ -710,7 +711,14 @@ defmodule Hris.Sprint22P0PayrollTest do
       finance = Roles.get_role_by_slug("finance")
       assert finance != nil
       finance_perms = Enum.map(finance.permissions, & &1.permission) |> Enum.sort()
-      assert finance_perms == ["dashboard.view", "payroll.approve", "payroll.view"]
+
+      assert finance_perms == [
+               "dashboard.view",
+               "loans.manage",
+               "payroll.approve",
+               "payroll.view",
+               "reimbursement.manage"
+             ]
     end
 
     test "audit konfigurasi gaji lama->baru + pelaku" do
@@ -846,6 +854,9 @@ defmodule Hris.Sprint22P0PayrollTest do
 
       finance = Roles.get_role_by_slug!("finance")
       finance_perms = Enum.map(finance.permissions, & &1.permission) |> Enum.sort()
+      # Migrasi Sprint 22 saja yang di-up ulang di test ini:
+      # finance lahir lagi dengan 3 izin resep Sprint 22
+      # (reimbursement/loans disisipkan migrasi Sprint 24).
       assert finance_perms == ["dashboard.view", "payroll.approve", "payroll.view"]
 
       # Slip lama nominal tidak berubah sesudah up.

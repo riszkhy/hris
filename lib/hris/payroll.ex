@@ -55,6 +55,23 @@ defmodule Hris.Payroll do
   itu terbit/terkunci duluan -> masuk run bulan berikutnya
   penanda koreksi masa pajak. Pengajuan run terblokir bila THR
   terbit bulan itu belum masuk (generate ulang dulu).
+
+  Sprint 24 FR-24 reimbursement + FR-25 kasbon: klaim disetujui
+  jalur payroll dan cicilan kasbon aktif otomatis menjadi baris
+  penyesuaian sistem (idempoten, bertahan generate ulang, satu
+  klaim/cicilan tidak masuk dua run, cair/terpotong hanya run
+  terbit, run batal/hapus/karyawan dikecualikan -> kembali
+  menunggu). Cicilan kasbon pengurang `taxable: false` label
+  "Cicilan kasbon (ke-n dari tenor)". Batas 50% PP 36/2021
+  Pasal 65 KERAS: jumlah potongan Pasal 63 slip (flag `pasal63`
+  penyesuaian, bawaan `potongan_lain` dianggap Pasal 63 sampai
+  HR menandai lain, cicilan kasbon selalu; BPJS/PPh 21 tidak
+  dihitung) paling banyak 50% bruto komponen upah periode itu
+  di luar reimbursement/THR ([konfirmasi HR/ahli] definisi
+  pembayaran upah OI-83). Cicilan menyusut sampai batas,
+  selisih bergeser periode berikut + peringatan slip/panel HR;
+  run tidak bisa diajukan bila potongan Pasal 63 non-kasbon
+  saja sudah > 50%.
   """
   import Ecto.Query, warn: false
   require Logger
@@ -620,6 +637,20 @@ defmodule Hris.Payroll do
       # ini sebelum slip dihitung (anti dobel thr_payslip_id).
       thr_created = sync_thr_adjustments!(run, user)
 
+      # FR-24: klaim reimbursement disetujui jalur payroll masuk
+      # sebagai penyesuaian sebelum slip dihitung, hanya untuk
+      # karyawan yang benar-benar menerima slip run ini (aktif +
+      # konfigurasi lengkap + tidak dikecualikan).
+      eligible_ids =
+        employees
+        |> Enum.filter(&(missing_config_reasons(&1, get_salary_config(&1.id)) == []))
+        |> Enum.map(& &1.id)
+
+      excluded_ids = run |> list_run_exclusions() |> Enum.map(& &1.employee_id)
+
+      reimbursement_created =
+        sync_reimbursement_adjustments!(run, user, eligible_ids, excluded_ids)
+
       # Snapshot tarif terpakai + maker (§4.3/§3.2). Penyesuaian
       # terikat run+karyawan tidak ikut terhapus (§5.1).
       {:ok, _run} =
@@ -649,12 +680,28 @@ defmodule Hris.Payroll do
       generated = for {:generated, payslip} <- results, do: payslip
       missing = for {:missing, entry} <- results, do: entry
 
+      # FR-25: cicilan kasbon jatuh tempo masuk sesudah slip
+      # ada supaya batas 50% Pasal 65 dihitung dari bruto
+      # komponen upah slip nyata; cicilan karyawan tanpa slip
+      # dilepas kembali menunggu. Slip terdampak dihitung ulang
+      # di dalam sinkronisasi (penyesuaian pengurang + pajak).
+      loan_sync =
+        sync_loan_installments!(
+          run,
+          user,
+          Enum.map(generated, & &1.employee_id),
+          excluded_ids
+        )
+
       %{
         generated: length(generated),
         incomplete: Enum.count(generated, & &1.incomplete),
         missing: missing,
         adjustments_kept: length(list_adjustments(run)),
-        thr_adjustments_created: thr_created
+        thr_adjustments_created: thr_created,
+        reimbursement_adjustments_created: reimbursement_created,
+        loan_installments_created: loan_sync.created,
+        loan_installments_capped: loan_sync.capped
       }
     end)
   end
@@ -702,6 +749,19 @@ defmodule Hris.Payroll do
                  })
                  |> Repo.update() do
             insert_approval!(published, "diterbitkan", user, nil, run_totals(published))
+
+            # FR-24: klaim reimbursement di run ini cair hanya
+            # sekarang (run terbit) dan hanya bila karyawannya
+            # ber-slip; baris tanpa slip (dikecualikan) dilepas
+            # supaya klaim menunggu run berikutnya, bukan cair
+            # diam-diam tanpa dibayar.
+            settle_reimbursement_adjustments!(published, payslips, user)
+
+            # FR-25: cicilan kasbon terpotong + sisa berkurang
+            # hanya sekarang; baris tanpa slip dilepas kembali
+            # menunggu run berikutnya.
+            settle_loan_installments!(published, payslips, user)
+
             notified = Events.payslips_published(published, payslips)
 
             Logger.info(
@@ -794,7 +854,11 @@ defmodule Hris.Payroll do
               end
 
               touch_maker!(run, user)
-              updated
+
+              # FR-25: komponen upah berubah -> batas 50% Pasal
+              # 65 dihitung ulang, cicilan kasbon menyesuaikan.
+              enforce_loan_cap!(run, payslip.employee_id, user)
+              Repo.get!(Payslip, payslip.id)
             end)
         end
     end
@@ -1379,11 +1443,14 @@ defmodule Hris.Payroll do
   termasuk PPh 21 mesin kecuali override.
   """
   def create_adjustment(%Run{} = run, attrs, user) do
-    # Baris THR hanya dibuat sistem dari slip THR terbit (FR-22).
-    if to_string(attrs[:category] || attrs["category"] || "") == "thr" do
-      {:error, :thr_system_adjustment}
-    else
-      do_create_adjustment(run, attrs, user)
+    # Baris THR (FR-22) + reimbursement (FR-24) + cicilan
+    # kasbon (FR-25) hanya dibuat sistem dari sumbernya,
+    # tidak manual.
+    case to_string(attrs[:category] || attrs["category"] || "") do
+      "thr" -> {:error, :thr_system_adjustment}
+      "reimbursement" -> {:error, :reimbursement_system_adjustment}
+      "cicilan_kasbon" -> {:error, :loan_system_adjustment}
+      _other -> do_create_adjustment(run, attrs, user)
     end
   end
 
@@ -1405,6 +1472,9 @@ defmodule Hris.Payroll do
           )
 
           apply_adjustments_to_payslip!(run, saved.employee_id, user)
+          # FR-25: potongan Pasal 63 baru bisa menyusutkan
+          # cicilan kasbon sampai batas 50% Pasal 65.
+          enforce_loan_cap!(run, saved.employee_id, user)
           touch_maker!(run, user)
           Repo.preload(saved, [:employee, :created_by])
         end)
@@ -1416,10 +1486,11 @@ defmodule Hris.Payroll do
 
   @doc "Ubah baris penyesuaian run draf; riwayat lama -> baru tercatat."
   def update_adjustment(%Adjustment{} = adjustment, attrs, user) do
-    if adjustment.thr_payslip_id do
-      {:error, :thr_system_adjustment}
-    else
-      do_update_adjustment(adjustment, attrs, user)
+    cond do
+      adjustment.thr_payslip_id -> {:error, :thr_system_adjustment}
+      adjustment.reimbursement_claim_id -> {:error, :reimbursement_system_adjustment}
+      adjustment.loan_repayment_id -> {:error, :loan_system_adjustment}
+      true -> do_update_adjustment(adjustment, attrs, user)
     end
   end
 
@@ -1445,6 +1516,13 @@ defmodule Hris.Payroll do
           )
 
           apply_adjustments_to_payslip!(run, saved.employee_id, user)
+
+          if adjustment.employee_id != saved.employee_id do
+            apply_adjustments_to_payslip!(run, adjustment.employee_id, user)
+            enforce_loan_cap!(run, adjustment.employee_id, user)
+          end
+
+          enforce_loan_cap!(run, saved.employee_id, user)
           touch_maker!(run, user)
           Repo.preload(saved, [:employee, :created_by, :updated_by])
         end)
@@ -1461,6 +1539,12 @@ defmodule Hris.Payroll do
     cond do
       adjustment.thr_payslip_id ->
         {:error, :thr_system_adjustment}
+
+      adjustment.reimbursement_claim_id ->
+        {:error, :reimbursement_system_adjustment}
+
+      adjustment.loan_repayment_id ->
+        {:error, :loan_system_adjustment}
 
       blank?(reason) ->
         {:error, :reason_required}
@@ -1488,6 +1572,9 @@ defmodule Hris.Payroll do
             )
 
             apply_adjustments_to_payslip!(run, saved.employee_id, user)
+            # Ruang batas 50% bebas lagi: cicilan kasbon bisa
+            # naik kembali sampai nominal jadwalnya.
+            enforce_loan_cap!(run, saved.employee_id, user)
             touch_maker!(run, user)
             saved
           end)
@@ -1515,8 +1602,14 @@ defmodule Hris.Payroll do
     attrs =
       attrs
       |> Map.new(fn {key, value} -> {to_string(key), value} end)
-      # Penanda THR hanya diisi sistem, tidak dari formulir manual.
-      |> Map.drop(["thr_payslip_id", "thr_tax_correction"])
+      # Penanda THR/reimbursement/kasbon hanya diisi sistem,
+      # tidak dari formulir manual.
+      |> Map.drop([
+        "thr_payslip_id",
+        "thr_tax_correction",
+        "reimbursement_claim_id",
+        "loan_repayment_id"
+      ])
 
     attrs =
       attrs
@@ -1528,13 +1621,31 @@ defmodule Hris.Payroll do
         do: Map.put(attrs, "created_by_id", user && user.id),
         else: attrs
 
-    # Default kena pajak §5.1 bila tidak dinyatakan.
-    if Map.has_key?(attrs, "taxable") and not blank?(attrs["taxable"]) do
-      Map.update!(attrs, "taxable", &parse_boolean/1)
-    else
-      Map.put(attrs, "taxable", attrs["kind"] != "pengurang")
+    attrs =
+      if Map.has_key?(attrs, "taxable") and not blank?(attrs["taxable"]) do
+        Map.update!(attrs, "taxable", &parse_boolean/1)
+      else
+        Map.put(attrs, "taxable", attrs["kind"] != "pengurang")
+      end
+
+    # Flag Pasal 63 (FR-25): kosong = bawaan kategori
+    # (potongan_lain dianggap Pasal 63), true/false tanda
+    # eksplisit HR. Ubah tanpa field ini mempertahankan lama.
+    cond do
+      Map.has_key?(attrs, "pasal63") ->
+        Map.update!(attrs, "pasal63", &parse_pasal63/1)
+
+      mode == :create ->
+        Map.put(attrs, "pasal63", nil)
+
+      true ->
+        attrs
     end
   end
+
+  defp parse_pasal63(value) when value in [true, "true", "1"], do: true
+  defp parse_pasal63(value) when value in [false, "false", "0"], do: false
+  defp parse_pasal63(_value), do: nil
 
   defp parse_boolean(value) when is_boolean(value), do: value
   defp parse_boolean(value) when value in ["true", "1", "ya"], do: true
@@ -1544,7 +1655,8 @@ defmodule Hris.Payroll do
     "#{Adjustment.kind_label(adjustment.kind)} #{adjustment.label} " <>
       "(#{Adjustment.category_label(adjustment.category)}) " <>
       "#{format_rupiah(adjustment.amount)}, " <>
-      if(adjustment.taxable, do: "kena pajak", else: "tidak kena pajak")
+      if(adjustment.taxable, do: "kena pajak", else: "tidak kena pajak") <>
+      if(Adjustment.pasal63?(adjustment), do: ", potongan Pasal 63", else: "")
   end
 
   defp insert_adjustment_history!(adjustment, action, detail, reason, user) do
@@ -1580,7 +1692,7 @@ defmodule Hris.Payroll do
         {tax_attrs, tax_warnings, tax_incomplete?} = tax_recompute(run, payslip, gross)
 
         warnings =
-          fresh_warnings(payslip.warnings, tax_warnings)
+          fresh_warnings(payslip.warnings, tax_warnings ++ loan_cap_warnings(run.id, employee_id))
           |> then(fn warnings ->
             if payslip.pph21_override do
               Enum.uniq(
@@ -1636,7 +1748,15 @@ defmodule Hris.Payroll do
     run
     |> list_adjustments()
     |> Enum.reject(&(&1.employee_id in payslip_employee_ids))
-    |> Enum.reject(&(&1.thr_payslip_id && &1.employee_id in excluded_ids))
+    # Baris reimbursement karyawan yang dikecualikan beralasan
+    # juga tidak memblokir: saat run terbit barisnya dilepas dan
+    # klaim menunggu run berikutnya (FR-24). Baris cicilan
+    # kasbon tanpa slip sama: dilepas saat generate/terbit,
+    # cicilan kembali menunggu (FR-25), tidak memblokir.
+    |> Enum.reject(
+      &((&1.thr_payslip_id || &1.reimbursement_claim_id) && &1.employee_id in excluded_ids)
+    )
+    |> Enum.reject(& &1.loan_repayment_id)
   end
 
   ## THR masuk bruto masa pajak (FR-22 Sprint 23 §4.4)
@@ -1757,6 +1877,532 @@ defmodule Hris.Payroll do
     |> length()
   end
 
+  ## Reimbursement masuk slip (FR-24 Sprint 24)
+
+  @doc """
+  Klaim reimbursement disetujui jalur payroll milik karyawan
+  ber-slip di run ini yang belum ada baris penyesuaiannya
+  (disetujui sesudah generate terakhir). Pengajuan run
+  terblokir sampai generate ulang memasukkannya — klaim tidak
+  hilang diam-diam dari slip.
+  """
+  def reimbursement_pending_for_run(%Run{} = run) do
+    payslip_employee_ids =
+      Repo.all(from p in Payslip, where: p.payroll_run_id == ^run.id, select: p.employee_id)
+
+    Hris.Reimbursements.pending_payroll_claims(payslip_employee_ids)
+  end
+
+  # Buat baris penyesuaian reimbursement untuk klaim disetujui
+  # karyawan penerima slip run ini. Dipanggil di transaksi
+  # generate sebelum slip dihitung; unik reimbursement_claim_id
+  # anti dobel generate ulang/antar-run.
+  defp sync_reimbursement_adjustments!(%Run{} = run, user, eligible_ids, excluded_ids) do
+    claims = Hris.Reimbursements.approved_payroll_claims(eligible_ids, excluded_ids)
+
+    Enum.each(claims, fn claim ->
+      amount = Hris.Reimbursements.Claim.payable_amount(claim)
+
+      reason =
+        "Otomatis dari klaim reimbursement disetujui #{claim.category_name} " <>
+          "(tanggal pengeluaran #{Date.to_iso8601(claim.expense_date)}); " <>
+          if(claim.taxable,
+            do: "kena pajak mengikuti kategori",
+            else: "tidak kena pajak: penggantian berbukti riil"
+          )
+
+      {:ok, adjustment} =
+        %Adjustment{}
+        |> Adjustment.changeset(%{
+          payroll_run_id: run.id,
+          employee_id: claim.employee_id,
+          label: "Reimbursement — #{claim.category_name}",
+          category: "reimbursement",
+          kind: "penambah",
+          amount: amount,
+          taxable: claim.taxable,
+          reason: reason,
+          reimbursement_claim_id: claim.id,
+          created_by_id: user && user.id,
+          updated_by_id: user && user.id
+        })
+        |> Repo.insert()
+
+      insert_adjustment_history!(
+        adjustment,
+        "dibuat",
+        adjustment_detail(adjustment),
+        reason,
+        user
+      )
+
+      Hris.Reimbursements.record_entered_run!(claim, run, user)
+    end)
+
+    length(claims)
+  end
+
+  # Saat run terbit: klaim ber-slip cair; baris tanpa slip
+  # (karyawan dikecualikan beralasan) dilepas dari run supaya
+  # klaim kembali menunggu run berikutnya.
+  defp settle_reimbursement_adjustments!(%Run{} = run, payslips, user) do
+    payslip_employee_ids = MapSet.new(payslips, & &1.employee_id)
+
+    adjustments =
+      Repo.all(
+        from a in Adjustment,
+          where:
+            a.payroll_run_id == ^run.id and not is_nil(a.reimbursement_claim_id) and
+              is_nil(a.deleted_at),
+          preload: [:reimbursement_claim]
+      )
+
+    Enum.each(adjustments, fn adjustment ->
+      claim = adjustment.reimbursement_claim
+
+      if MapSet.member?(payslip_employee_ids, adjustment.employee_id) do
+        Hris.Reimbursements.mark_paid_via_payroll!(claim, run, user)
+      else
+        Repo.delete!(adjustment)
+
+        Hris.Reimbursements.record_released_from_run!(
+          claim,
+          run,
+          user,
+          "Karyawan tanpa slip di run terbit ini"
+        )
+      end
+    end)
+
+    :ok
+  end
+
+  ## Kasbon cicilan via slip + batas 50% Pasal 65 (FR-25 Sprint 24)
+
+  @loan_cap_warning "cicilan dikurangi batas 50% PP 36/2021 Pasal 65: " <>
+                      "selisih cicilan kasbon bergeser ke periode berikutnya, tanpa denda/bunga"
+
+  @doc """
+  Kasbon jatuh tempo karyawan ber-slip yang belum masuk run ini
+  (aktif sesudah generate terakhir). Pengajuan run terblokir
+  sampai generate ulang memasukkannya.
+  """
+  def loan_pending_for_run(%Run{} = run) do
+    payslip_employee_ids =
+      Repo.all(from p in Payslip, where: p.payroll_run_id == ^run.id, select: p.employee_id)
+
+    Hris.Loans.pending_for_run(payslip_employee_ids, run.payday_date, run.id)
+  end
+
+  @doc """
+  Laporan batas 50% Pasal 65 per slip run ini (panel HR):
+  bruto komponen upah di luar reimbursement/THR
+  ([konfirmasi HR/ahli] definisi pembayaran upah OI-83),
+  batas 50%, total potongan Pasal 63 non-kasbon, cicilan
+  kasbon, dan penanda lewat batas. BPJS/PPh 21 tidak dihitung.
+  """
+  def pasal63_report(%Run{} = run) do
+    payslips =
+      Repo.all(
+        from p in Payslip,
+          where: p.payroll_run_id == ^run.id,
+          order_by: [asc: p.employee_id],
+          preload: [:employee]
+      )
+
+    Enum.map(payslips, fn payslip ->
+      adjustments = list_adjustments_for(run.id, payslip.employee_id)
+      base = pasal65_base(payslip, adjustments)
+      limit = div(base, 2)
+
+      non_loan_total =
+        adjustments
+        |> Enum.filter(&(Adjustment.pasal63?(&1) and &1.category != "cicilan_kasbon"))
+        |> Enum.map(& &1.amount)
+        |> Enum.sum()
+
+      loan_total =
+        adjustments
+        |> Enum.filter(&(&1.category == "cicilan_kasbon"))
+        |> Enum.map(& &1.amount)
+        |> Enum.sum()
+
+      %{
+        employee: payslip.employee,
+        payslip: payslip,
+        base: base,
+        limit: limit,
+        non_loan_total: non_loan_total,
+        loan_total: loan_total,
+        total: non_loan_total + loan_total,
+        non_loan_over?: non_loan_total > limit,
+        over?: non_loan_total + loan_total > limit,
+        capped?:
+          Enum.any?(payslip.warnings || [], &String.contains?(&1, "cicilan dikurangi batas 50%"))
+      }
+    end)
+  end
+
+  # Bruto komponen upah periode itu di luar reimbursement/THR:
+  # pokok + tunjangan + makan + transport + upah harian +
+  # lembur + penyesuaian penambah selain reimbursement/THR.
+  defp pasal65_base(%Payslip{} = payslip, adjustments) do
+    wage_components =
+      payslip.basic_salary + payslip.allowance + payslip.meal_amount +
+        payslip.transport_amount + payslip.daily_wage_amount + payslip.overtime_amount
+
+    wage_additions =
+      adjustments
+      |> Enum.filter(&(&1.kind == "penambah" and &1.category not in ["reimbursement", "thr"]))
+      |> Enum.map(& &1.amount)
+      |> Enum.sum()
+
+    wage_components + wage_additions
+  end
+
+  defp loan_cap_warnings(run_id, employee_id) do
+    capped? =
+      Repo.exists?(
+        from r in Hris.Loans.Repayment,
+          join: l in Hris.Loans.Loan,
+          on: l.id == r.loan_id,
+          where:
+            r.payroll_run_id == ^run_id and r.kind == "cicilan_payroll" and
+              r.status == "menunggu" and r.capped == true and l.employee_id == ^employee_id
+      )
+
+    if capped?, do: [@loan_cap_warning], else: []
+  end
+
+  defp waiting_loan_repayments(run_id, employee_id \\ nil) do
+    query =
+      from r in Hris.Loans.Repayment,
+        join: l in Hris.Loans.Loan,
+        on: l.id == r.loan_id,
+        where:
+          r.payroll_run_id == ^run_id and r.kind == "cicilan_payroll" and
+            r.status == "menunggu",
+        order_by: [asc: l.employee_id, asc: l.disbursed_on, asc: l.id, asc: r.id],
+        preload: [loan: {l, [:employee]}]
+
+    query =
+      if employee_id,
+        do: where(query, [r, l], l.employee_id == ^employee_id),
+        else: query
+
+    Repo.all(query)
+  end
+
+  # Buat cicilan menunggu untuk kasbon jatuh tempo karyawan
+  # ber-slip, lepas cicilan karyawan tanpa slip/dikecualikan,
+  # lalu tegakkan batas 50% per karyawan terdampak. Dipanggil
+  # di transaksi generate sesudah slip dibuat; unik parsial
+  # satu menunggu per kasbon anti dobel generate ulang/antar-run.
+  defp sync_loan_installments!(%Run{} = run, user, payslip_employee_ids, excluded_ids) do
+    existing = waiting_loan_repayments(run.id)
+
+    {kept, released} =
+      Enum.split_with(existing, fn repayment ->
+        repayment.loan.employee_id in payslip_employee_ids and
+          repayment.loan.employee_id not in excluded_ids
+      end)
+
+    Enum.each(released, fn repayment ->
+      release_loan_installment!(
+        repayment,
+        run,
+        user,
+        "Karyawan tanpa slip/dikecualikan di run ini"
+      )
+    end)
+
+    due =
+      Hris.Loans.due_loans(
+        Enum.reject(payslip_employee_ids, &(&1 in excluded_ids)),
+        run.payday_date
+      )
+
+    Enum.each(due, fn loan ->
+      planned = Hris.Loans.planned_installment_amount(loan)
+
+      {:ok, _repayment} =
+        %Hris.Loans.Repayment{}
+        |> Hris.Loans.Repayment.changeset(%{
+          loan_id: loan.id,
+          kind: "cicilan_payroll",
+          status: "menunggu",
+          amount: planned,
+          planned_amount: planned,
+          installment_number: loan.installments_paid_count + 1,
+          period_payday: run.payday_date,
+          payroll_run_id: run.id,
+          recorded_by_id: user && user.id
+        })
+        |> Repo.insert()
+
+      Hris.Loans.record_entered_run!(loan, run, user)
+    end)
+
+    affected_employee_ids =
+      (Enum.map(kept, & &1.loan.employee_id) ++ Enum.map(due, & &1.employee_id))
+      |> Enum.uniq()
+
+    Enum.each(affected_employee_ids, &enforce_loan_cap!(run, &1, user))
+
+    capped =
+      run.id
+      |> waiting_loan_repayments()
+      |> Enum.count(& &1.capped)
+
+    %{created: length(due), capped: capped}
+  end
+
+  # Tegakkan batas 50% Pasal 65 untuk satu karyawan di run
+  # draf: cicilan kasbon menyusut sampai ruang batas sesudah
+  # potongan Pasal 63 non-kasbon, selisih bergeser. Ruang 0 =
+  # baris penyesuaian ditarik, cicilan tetap menunggu ber-
+  # peringatan. Slip dihitung ulang bila nominal/peringatan
+  # berubah. Potongan non-kasbon saja > batas tidak diubah
+  # sistem — pengajuan run yang memblokirnya (HR perbaiki).
+  defp enforce_loan_cap!(%Run{} = run, employee_id, user) do
+    payslip = Repo.get_by(Payslip, payroll_run_id: run.id, employee_id: employee_id)
+    repayments = waiting_loan_repayments(run.id, employee_id)
+
+    if is_nil(payslip) or repayments == [] do
+      :ok
+    else
+      adjustments = list_adjustments_for(run.id, employee_id)
+      limit = div(pasal65_base(payslip, adjustments), 2)
+
+      non_loan_total =
+        adjustments
+        |> Enum.filter(&(Adjustment.pasal63?(&1) and &1.category != "cicilan_kasbon"))
+        |> Enum.map(& &1.amount)
+        |> Enum.sum()
+
+      room = max(limit - non_loan_total, 0)
+
+      {_room, changed?} =
+        Enum.reduce(repayments, {room, false}, fn repayment, {room, changed?} ->
+          planned = repayment.planned_amount || repayment.amount
+          allowed = min(planned, room)
+          capped? = allowed < planned
+          shortfall = planned - allowed
+
+          repayment_changed? =
+            repayment.amount != allowed or repayment.capped != capped? or
+              repayment.cap_shortfall != shortfall
+
+          repayment =
+            if repayment_changed? do
+              {:ok, updated} =
+                repayment
+                |> Hris.Loans.Repayment.changeset(%{
+                  amount: allowed,
+                  capped: capped?,
+                  cap_shortfall: shortfall
+                })
+                |> Repo.update()
+
+              updated
+            else
+              repayment
+            end
+
+          adjustment_changed? =
+            sync_loan_adjustment!(run, repayment, allowed, capped?, user)
+
+          {room - allowed, changed? or repayment_changed? or adjustment_changed?}
+        end)
+
+      warning_wanted? = Enum.any?(waiting_loan_repayments(run.id, employee_id), & &1.capped)
+
+      warning_present? =
+        Enum.any?(payslip.warnings || [], &String.contains?(&1, "cicilan dikurangi batas 50%"))
+
+      if changed? or warning_wanted? != warning_present? do
+        apply_adjustments_to_payslip!(run, employee_id, user)
+      end
+
+      :ok
+    end
+  end
+
+  # Baris penyesuaian cicilan mengikuti nominal sesudah batas:
+  # dibuat/diubah nominalnya, atau ditarik bila ruang batas 0.
+  defp sync_loan_adjustment!(run, repayment, allowed, capped?, user) do
+    loan = repayment.loan
+    existing = Repo.get_by(Adjustment, loan_repayment_id: repayment.id)
+
+    label =
+      "Cicilan kasbon (ke-#{repayment.installment_number} dari #{Hris.Loans.Loan.final_tenor(loan)})"
+
+    reason =
+      "Otomatis cicilan kasbon ke-#{repayment.installment_number} dari " <>
+        "#{Hris.Loans.Loan.final_tenor(loan)}; pengurang tidak kena pajak" <>
+        if(capped?,
+          do:
+            "; cicilan dikurangi batas 50% PP 36/2021 Pasal 65, selisih bergeser " <>
+              "ke periode berikutnya [konfirmasi ahli: definisi pembayaran upah]",
+          else: ""
+        )
+
+    cond do
+      allowed == 0 and existing ->
+        Repo.delete!(existing)
+        true
+
+      allowed == 0 ->
+        false
+
+      is_nil(existing) ->
+        {:ok, adjustment} =
+          %Adjustment{}
+          |> Adjustment.changeset(%{
+            payroll_run_id: run.id,
+            employee_id: loan.employee_id,
+            label: label,
+            category: "cicilan_kasbon",
+            kind: "pengurang",
+            amount: allowed,
+            taxable: false,
+            pasal63: true,
+            reason: reason,
+            loan_repayment_id: repayment.id,
+            created_by_id: user && user.id,
+            updated_by_id: user && user.id
+          })
+          |> Repo.insert()
+
+        insert_adjustment_history!(
+          adjustment,
+          "dibuat",
+          adjustment_detail(adjustment),
+          reason,
+          user
+        )
+
+        true
+
+      existing.amount != allowed or existing.label != label or existing.reason != reason ->
+        old_detail = adjustment_detail(existing)
+
+        {:ok, adjustment} =
+          existing
+          |> Adjustment.changeset(%{
+            amount: allowed,
+            label: label,
+            reason: reason,
+            updated_by_id: user && user.id
+          })
+          |> Repo.update()
+
+        insert_adjustment_history!(
+          adjustment,
+          "diubah",
+          "#{old_detail} -> #{adjustment_detail(adjustment)}",
+          reason,
+          user
+        )
+
+        true
+
+      true ->
+        false
+    end
+  end
+
+  # Lepas cicilan dari run: baris penyesuaian ditarik, cicilan
+  # kembali menunggu run berikutnya (sisa tidak berubah).
+  defp release_loan_installment!(repayment, run, user, reason) do
+    if adjustment = Repo.get_by(Adjustment, loan_repayment_id: repayment.id) do
+      Repo.delete!(adjustment)
+    end
+
+    {:ok, _released} =
+      repayment
+      |> Hris.Loans.Repayment.changeset(%{status: "dilepas", payroll_run_id: nil})
+      |> Repo.update()
+
+    Hris.Loans.record_released_from_run!(repayment.loan, run, user, reason)
+    :ok
+  end
+
+  # Saat run terbit: cicilan ber-slip terpotong (sisa berkurang
+  # di Hris.Loans.settle_installment!/3); tanpa slip dilepas.
+  defp settle_loan_installments!(%Run{} = run, payslips, user) do
+    payslip_employee_ids = MapSet.new(payslips, & &1.employee_id)
+
+    Enum.each(waiting_loan_repayments(run.id), fn repayment ->
+      if MapSet.member?(payslip_employee_ids, repayment.loan.employee_id) do
+        {:ok, settled} =
+          repayment
+          |> Hris.Loans.Repayment.changeset(%{
+            status: "terbit",
+            paid_on: run.payday_date,
+            method: "potong slip gaji"
+          })
+          |> Repo.update()
+
+        Hris.Loans.settle_installment!(settled, run, user)
+      else
+        release_loan_installment!(
+          repayment,
+          run,
+          user,
+          "Karyawan tanpa slip di run terbit ini"
+        )
+      end
+    end)
+
+    :ok
+  end
+
+  @doc """
+  Hapus run draf (FR-24/25: run batal/hapus -> klaim
+  reimbursement + cicilan kasbon kembali menunggu run
+  berikutnya). Hanya draf +
+  `payroll.manage`; slip/penyesuaian/pengecualian ikut cascade.
+  Run yang sudah diajukan/disetujui/terbit tidak bisa dihapus.
+  """
+  def delete_draft_run(%Run{} = run, user) do
+    cond do
+      user && not Hris.Authorization.can?(user, "payroll.manage") ->
+        {:error, :unauthorized}
+
+      run.status != "draft" ->
+        {:error, :not_draft}
+
+      true ->
+        Repo.transaction(fn ->
+          claims =
+            Repo.all(
+              from a in Adjustment,
+                join: c in Hris.Reimbursements.Claim,
+                on: c.id == a.reimbursement_claim_id,
+                where: a.payroll_run_id == ^run.id,
+                select: c
+            )
+
+          Enum.each(claims, fn claim ->
+            Hris.Reimbursements.record_released_from_run!(
+              claim,
+              run,
+              user,
+              "Run draf dihapus"
+            )
+          end)
+
+          Enum.each(waiting_loan_repayments(run.id), fn repayment ->
+            release_loan_installment!(repayment, run, user, "Run draf dihapus")
+          end)
+
+          {:ok, _deleted} = Repo.delete(run)
+          run
+        end)
+    end
+  end
+
   ## Pengecualian karyawan tanpa slip (Sprint 22 §3.3/OI-68)
 
   def list_run_exclusions(%Run{} = run) do
@@ -1768,17 +2414,44 @@ defmodule Hris.Payroll do
     )
   end
 
-  @doc "Catat keputusan beralasan melewatkan karyawan tanpa slip pada run draf."
+  @doc """
+  Catat keputusan beralasan melewatkan karyawan tanpa slip
+  pada run draf. FR-25: cicilan kasbon karyawan itu di run ini
+  dilepas kembali menunggu run berikutnya.
+  """
   def add_run_exclusion(%Run{} = run, employee_id, reason, user) do
     with :ok <- ensure_run_editable(run, user) do
-      %RunExclusion{}
-      |> RunExclusion.changeset(%{
-        payroll_run_id: run.id,
-        employee_id: parse_employee_id(employee_id),
-        reason: reason,
-        created_by_id: user && user.id
-      })
-      |> Repo.insert()
+      Repo.transaction(fn ->
+        exclusion =
+          case %RunExclusion{}
+               |> RunExclusion.changeset(%{
+                 payroll_run_id: run.id,
+                 employee_id: parse_employee_id(employee_id),
+                 reason: reason,
+                 created_by_id: user && user.id
+               })
+               |> Repo.insert() do
+            {:ok, exclusion} -> exclusion
+            {:error, changeset} -> Repo.rollback(changeset)
+          end
+
+        run.id
+        |> waiting_loan_repayments(exclusion.employee_id)
+        |> Enum.each(fn repayment ->
+          release_loan_installment!(
+            repayment,
+            run,
+            user,
+            "Karyawan dikecualikan beralasan dari run ini"
+          )
+        end)
+
+        if exclusion.employee_id do
+          apply_adjustments_to_payslip!(run, exclusion.employee_id, user)
+        end
+
+        exclusion
+      end)
     end
   end
 
@@ -1945,11 +2618,23 @@ defmodule Hris.Payroll do
     :ok
   end
 
+  # Slip yang potongan Pasal 63-nya lewat 50% Pasal 65:
+  # non-kasbon saja lewat (HR perbaiki penyesuaian) atau total
+  # lewat (cicilan belum menyusut, generate ulang). Run tidak
+  # bisa diajukan dalam keadaan ini.
+  defp pasal63_over_limit_entries(%Run{} = run) do
+    run
+    |> pasal63_report()
+    |> Enum.filter(& &1.over?)
+  end
+
   @doc """
   Ajukan run draf untuk persetujuan (gate `payroll.manage`).
   Syarat: ada slip, tidak ada slip incomplete, karyawan aktif
   tanpa slip sudah diputuskan beralasan, tidak ada penyesuaian
-  tanpa slip. Sesudah diajukan run terkunci edit.
+  tanpa slip, THR/reimbursement/kasbon jatuh tempo sudah masuk,
+  potongan Pasal 63 tidak lewat batas 50% Pasal 65. Sesudah
+  diajukan run terkunci edit.
   """
   def submit_run(%Run{} = run, user) do
     payslips = Repo.all(from p in Payslip, where: p.payroll_run_id == ^run.id)
@@ -1984,6 +2669,15 @@ defmodule Hris.Payroll do
 
       thr_pending_for_run(run) != [] ->
         {:error, {:thr_not_included, thr_pending_for_run(run)}}
+
+      reimbursement_pending_for_run(run) != [] ->
+        {:error, {:reimbursement_not_included, reimbursement_pending_for_run(run)}}
+
+      loan_pending_for_run(run) != [] ->
+        {:error, {:loan_not_included, loan_pending_for_run(run)}}
+
+      pasal63_over_limit_entries(run) != [] ->
+        {:error, {:pasal63_over_limit, pasal63_over_limit_entries(run)}}
 
       true ->
         Notifications.transact(fn ->
@@ -2625,7 +3319,10 @@ defmodule Hris.Payroll do
 
     warnings =
       overtime_warnings ++
-        bpjs_warnings ++ tax_warnings ++ List.wrap(special_leave_warning) ++ thr_warnings
+        bpjs_warnings ++
+        tax_warnings ++
+        List.wrap(special_leave_warning) ++
+        thr_warnings ++ loan_cap_warnings(run.id, employee.id)
 
     bpjs
     |> Map.merge(%{
@@ -2769,7 +3466,10 @@ defmodule Hris.Payroll do
     "akumulasi setahun memakai slip manual lama",
     "klasifikasi pajak tidak tetap harian",
     "komponen berubah sesudah override",
-    "masa terakhir berubah sesudah override"
+    "masa terakhir berubah sesudah override",
+    # Peringatan batas 50% kasbon dihitung ulang dari keadaan
+    # cicilan kini, bukan dipertahankan basi (FR-25).
+    "cicilan dikurangi batas 50%"
   ]
 
   defp fresh_warnings(old_warnings, new_warnings) do

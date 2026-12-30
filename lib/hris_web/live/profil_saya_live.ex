@@ -99,6 +99,13 @@ defmodule HrisWeb.ProfilSayaLive do
           Dokumen Saya
         </.link>
         <.link
+          navigate={~p"/klaim-saya"}
+          id="profile-claims-link"
+          class="btn btn-primary btn-soft min-h-11"
+        >
+          Klaim & Kasbon Saya
+        </.link>
+        <.link
           navigate={~p"/pelatihan-saya"}
           id="profile-training-link"
           class="btn btn-primary btn-soft min-h-11"

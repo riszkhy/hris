@@ -1413,3 +1413,168 @@ THR masuk bruto TER tidak dobel, payroll terbit duluan, Desember
 rekonsiliasi, ekspor teraudit, migrasi rollback + up di atas data
 lama): `test/hris/thr_test.exs` +
 `test/hris_web/live/thr_live_test.exs`.
+
+## Sprint 24 tahap 1 — Reimbursement FR-24 (disetujui Riszkhy 30 Des 2026)
+
+Spesifikasi `files/spesifikasi-sprint-24-hris-2026-12-30.md`
+FR-24 + default usulan. Permission baru `reimbursement.manage`
++ `loans.manage` (43 → 45; loans fondasi FR-25 tahap 2),
+disisipkan migrasi ke System Admin + HR live + role contoh
+Finance (resep bisa dicabut). Kasbon FR-25 belum dibangun di
+tahap ini.
+
+- **Kategori konfigurasi HR** (`/hr/reimbursement`): nama,
+  aktif, batas per klaim/per bulan kosong = tanpa batas
+  (OI-79 tidak dikarang), flag kena pajak default tidak
+  (penggantian berbukti riil; kategori berbatasan kenikmatan
+  **[konfirmasi HR/ahli]** OI-83), wajib atasan atau langsung
+  HR. Seed label 6 kategori (Transport operasional, Konsumsi
+  rapat/tamu, Alat & bahan kerja, Perjalanan dinas,
+  Komunikasi, Lainnya) lewat bootstrap idempoten tanpa
+  tanggal/Tzdata, hanya bila tabel kosong — suntingan/
+  penghapusan HR tidak ditimpa/dibangkitkan. Kategori
+  nonaktif tidak bisa dipilih; klaim lama membaca snapshot.
+- **Klaim** (`/klaim-saya`, menu Beranda/Profil/sidebar,
+  bottom nav tetap 6; atasan `/atasan/klaim`): kategori,
+  tanggal pengeluaran tidak masa depan + backdate maks 60
+  hari, nominal, keperluan, **bukti struk wajib** jalur
+  dokumen FR-11 (10 MB, magic bytes, IS3 privat, upload
+  terblokir di produksi bila storage bukan S3). Hash SHA-256
+  anti dobel struk lintas pemilik (klaim ditolak/dibatalkan
+  membebaskan hash); nominal+tanggal+kategori sama 30 hari =
+  peringatan dobel penyetuju, bukan blokir. HR input atas
+  nama karyawan tanpa akun ditandai `input_by_hr`, bukti
+  tetap wajib. Status menunggu_atasan → menunggu_hr →
+  disetujui → cair / ditolak beralasan / dibatalkan pengaju
+  sebelum disetujui, riwayat siapa/kapan/alasan. Tanpa
+  atasan langsung HR berpenanda "Tanpa atasan". Setujui
+  sebagian beralasan; anti persetujuan klaim sendiri.
+- **Cair dua jalur** (pilihan HR saat menyetujui, default
+  via payroll): klaim disetujui otomatis baris penyesuaian
+  kategori `reimbursement` penambah, `taxable` snapshot
+  kategori, label slip "Reimbursement — kategori", pada
+  generate run draf pertama yang memuat karyawan (unik
+  `reimbursement_claim_id`: idempoten, bertahan generate
+  ulang, tidak dobel antar-run; pengajuan run terblokir
+  bila klaim disetujui karyawan ber-slip belum masuk).
+  Cair hanya run terbit; run draf dihapus (tombol baru di
+  halaman run) atau karyawan dikecualikan saat terbit →
+  baris dilepas, klaim kembali disetujui menunggu run
+  berikutnya. Transfer manual: tanggal + metode + bukti
+  opsional, tidak masuk slip. Karyawan keluar sebelum cair
+  tetap di panel belum cair.
+- **Akses bukti** satu fungsi `Reimbursements.access/2`:
+  pemilik, atasan penyetuju klaim, `reimbursement.manage`;
+  controller `/klaim/:id/bukti` (+ bukti-transfer) audit
+  sebelum byte, `private, no-store`, tanpa URL publik.
+- **Notifikasi** kategori `reimbursement` + pengingat
+  antrean >2×24 jam maks 3× pola FR-10, email tanpa nominal.
+  **Laporan `reimbursement`** per periode/kategori/karyawan
+  CSV/XLSX + PDF ringkasan, teraudit, izin
+  `reports.export_payroll` + `reimbursement.manage`, tanpa
+  keperluan detail/bukti. Panel dashboard hitungan antrean +
+  belum cair tanpa nominal per orang.
+
+Test konteks + LiveView + controller UAT-44 (atasan → HR
+sebagian → baris slip tidak kena pajak → terbit cair, struk
+sama ditolak, transfer manual tidak masuk slip, run
+hapus/kecuali melepas klaim, migrasi rollback + up di atas
+data lama): `test/hris/reimbursements_test.exs` +
+`test/hris_web/live/reimbursement_live_test.exs` +
+`test/hris_web/controllers/reimbursement_receipt_controller_test.exs`.
+OI-79–OI-84 (kategori/batas riil, jalur cair + siapa
+mencairkan, kebijakan kasbon, bunga, konfirmasi ahli,
+HR vs Finance) tetap keputusan Riszkhy/perusahaan.
+
+## Sprint 24 tahap 2 — Kasbon FR-25 (disetujui Riszkhy 30 Des 2026)
+
+Spesifikasi `files/spesifikasi-sprint-24-hris-2026-12-30.md`
+FR-25 + default usulan, di atas tahap 1. Permission
+`loans.manage` sudah ada tahap 1 (total tetap 45, tidak ada
+permission baru). Sprint 24 selesai lokal; belum push/deploy.
+
+- **Konfigurasi batas HR** (`/hr/kasbon`): nominal maks, maks
+  kelipatan gaji pokok, tenor maks, masa kerja minimum, maks
+  kasbon aktif bersamaan — semua kosong default tampil
+  **belum dikonfigurasi** (OI-81 tidak dikarang), terisi →
+  pengajuan/persetujuan di atas batas ditolak. Kelipatan gaji
+  pokok memakai `basic_salary`; gaji pokok kosong = ditolak
+  jujur, bukan memakai upah harian karangan. Tanpa bunga
+  (OI-82). Bootstrap baris konfigurasi kosong idempoten tanpa
+  tanggal/Tzdata, suntingan HR tidak ditimpa.
+- **Pengajuan** (menu gabung **Klaim & Kasbon Saya**
+  `/klaim-saya`, bottom nav tetap 6): nominal, alasan wajib
+  (hanya `loans.manage` + pemilik, **atasan tidak melihat dan
+  tidak punya akses kasbon**), tenor bulan, usulan mulai
+  potong periode gajian, simulasi jadwal rata sisa
+  pembulatan cicilan terakhir tampil sebelum kirim.
+  Harian/probation boleh default. HR input atas nama ditandai
+  `input_by_hr`.
+- **Persetujuan dua orang**: HR periksa → `loans.manage`
+  kedua setujui cair (pemeriksa ≠ penyetuju, anti kasbon
+  sendiri), ubah nominal/tenor disetujui beralasan jadwal
+  hitung ulang, tolak beralasan, riwayat siapa/kapan/alasan.
+- **Kesepakatan tertulis** (PP 36/2021 Pasal 63): ringkasan
+  unduhan `/kasbon/:id/kesepakatan` (nominal, tenor, jadwal,
+  klausul sisa saat hubungan kerja berakhir, batas 50%),
+  karyawan menekan "Saya setuju dipotong" tercatat
+  siapa/kapan, unggah tanda tangan opsional jalur dokumen
+  FR-11 (validasi magic bytes, IS3 privat, audit sebelum
+  byte; metadata tersimpan di kasbon agar akses sesempit
+  `loans.manage` + pemilik). Mode wajib konfigurasi: aplikasi
+  / tanda tangan / keduanya, default persetujuan aplikasi +
+  arsip ringkasan; kecukupan elektronik
+  **[konfirmasi HR/ahli]** OI-83.
+- **Pencairan manual** tanggal + metode + bukti opsional;
+  aktif hanya sesudah cair tercatat, sistem tidak mentransfer
+  uang. Batal sebelum cair beralasan, tidak bisa hapus;
+  sesudah cair hanya lunas atau dihapuskan berpersetujuan
+  kedua beralasan.
+- **Cicilan otomatis**: run draf memuat karyawan → baris
+  penyesuaian kategori `cicilan_kasbon` pengurang,
+  `taxable: false`, label "Cicilan kasbon (ke-n dari tenor)",
+  idempoten bertahan generate ulang, satu cicilan tidak masuk
+  dua run, sisa berkurang hanya run terbit, run
+  batal/hapus/karyawan dikecualikan → cicilan kembali
+  menunggu. Pengajuan run terblokir bila cicilan jatuh tempo
+  belum masuk slip. Panel karyawan sisa/jadwal/riwayat
+  potongan per slip.
+- **Batas 50% PP 36/2021 Pasal 65 keras**: flag `pasal63`
+  pada penyesuaian (default `potongan_lain` dianggap Pasal 63
+  sampai HR menandai lain; cicilan kasbon selalu Pasal 63),
+  jumlah potongan Pasal 63 slip (BPJS/PPh 21 tidak dihitung)
+  vs 50% bruto komponen upah di luar reimbursement/THR
+  **[konfirmasi ahli]** tampil di panel run + slip. Cicilan
+  menyusut sampai batas, selisih bergeser periode berikut +
+  peringatan slip/panel HR; run tidak bisa diajukan bila
+  potongan Pasal 63 non-kasbon saja >50%. Jadwal memanjang →
+  status `menunggak_jadwal` + notifikasi HR, tanpa
+  denda/bunga.
+- **Pelunasan dipercepat**: pembayaran luar slip tercatat
+  bukti opsional (ditolak saat cicilan menunggu run draf
+  agar tidak dobel potong) atau potong lebih besar run
+  berikut; jadwal menyusut dari belakang, sisa nol lunas.
+- **Offboarding**: sisa kasbon penanda merah panel detail +
+  nominal (nominal hanya layar HR yang juga `loans.manage`),
+  pilihan penyelesaian dicatat HR (potong terakhir maks 50%,
+  tunai/transfer, jadwal lanjut, dihapuskan persetujuan
+  kedua), **tidak** otomatis memotong pesangon/kompensasi.
+- **Notifikasi** kategori `kasbon` + pengingat antrean,
+  email tanpa nominal/alasan, atasan tidak pernah penerima.
+  **Laporan `kasbon`** aktif+sisa, potongan per periode,
+  menunggak CSV/XLSX + PDF aktif saja, ekspor teraudit izin
+  `reports.export_payroll` + `loans.manage`, tanpa alasan.
+  Panel dashboard hitungan antrean/aktif/menunggak/batas 50%
+  tanpa nominal per orang.
+
+Test konteks + LiveView + controller UAT-45 (ajukan →
+periksa + setujui dua orang → kesepakatan → cair → cicilan 3
+periode sisa berkurang saat terbit saja → batas 50% menyusut
++ bergeser + peringatan + menunggak → pelunasan dipercepat →
+offboarding berpenanda, migrasi rollback + up di atas data
+lama): `test/hris/loans_test.exs` +
+`test/hris_web/live/loan_live_test.exs` +
+`test/hris_web/controllers/loan_file_controller_test.exs`.
+OI-81–OI-84 (kebijakan batas, bunga/biaya, konfirmasi ahli
+kesepakatan elektronik + definisi pembayaran upah batas 50%,
+pembagian HR vs Finance) tetap keputusan Riszkhy/perusahaan.

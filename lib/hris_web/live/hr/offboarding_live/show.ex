@@ -67,6 +67,14 @@ defmodule HrisWeb.Hr.OffboardingLive.Show do
       )
     )
     |> assign(:payroll_marker, access.hr_view && Offboarding.payroll_marker(offboarding))
+    # Penanda sisa kasbon (FR-25): nominal hanya layar HR yang
+    # juga loans.manage; tanpa loans.manage penanda generik
+    # tanpa nominal/alasan.
+    |> assign(:can_loans, Hris.Loans.can_manage?(user))
+    |> assign(
+      :loan_marker,
+      if(access.hr_view, do: Hris.Loans.offboarding_marker(offboarding.employee_id))
+    )
     |> assign(:tenure, Offboarding.tenure(offboarding))
     |> assign(:cancel_form, to_form(%{"reason" => ""}, as: :cancel))
     |> assign(:complete_form, to_form(%{"reason" => ""}, as: :complete_manual))
@@ -103,6 +111,28 @@ defmodule HrisWeb.Hr.OffboardingLive.Show do
     case OffboardingLiveHelpers.task_event(event, params, user) do
       {:ok, message} -> {:noreply, socket |> put_flash(:info, message) |> load_data()}
       {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  def handle_event("loan_exit_settlement", %{"loan_id" => id} = params, socket) do
+    user = socket.assigns.current_scope.user
+    loan = Hris.Loans.get_loan(id)
+
+    cond do
+      is_nil(loan) ->
+        {:noreply, put_flash(socket, :error, "Kasbon tidak ditemukan.")}
+
+      true ->
+        case Hris.Loans.record_exit_settlement(loan, user, params) do
+          {:ok, _loan} ->
+            {:noreply,
+             socket
+             |> put_flash(:info, "Penyelesaian sisa kasbon tercatat.")
+             |> load_data()}
+
+          {:error, reason} ->
+            {:noreply, put_flash(socket, :error, HrisWeb.LoanComponents.error_message(reason))}
+        end
     end
   end
 
@@ -287,6 +317,85 @@ defmodule HrisWeb.Hr.OffboardingLive.Show do
       </section>
 
       <.warnings_panel :if={@access.hr_view} warnings={@warnings} />
+
+      <section
+        :if={@access.hr_view && @loan_marker}
+        id="offboarding-loan-marker"
+        class="rounded-box border-2 border-error bg-error/10 p-4 sm:p-5 space-y-3"
+      >
+        <h2 class="text-lg font-semibold tracking-tight text-error">
+          Sisa Kasbon Karyawan Keluar
+        </h2>
+        <p :if={@can_loans} class="text-sm" id="offboarding-loan-total">
+          {@loan_marker.count} kasbon aktif/menunggak dengan total sisa <strong class="tabular-nums">
+            {Hris.Payroll.format_rupiah(@loan_marker.total_outstanding)}
+          </strong>. Sistem tidak otomatis memotong pesangon/kompensasi;
+          pilihan penyelesaian dicatat HR di bawah.
+        </p>
+        <p :if={not @can_loans} class="text-sm" id="offboarding-loan-generic">
+          Karyawan ini masih punya sisa kasbon. Nominal/alasan hanya
+          loans.manage; hubungi HR/Finance pemegang izin kasbon.
+        </p>
+        <div :if={@can_loans} class="space-y-3">
+          <article
+            :for={loan <- @loan_marker.loans}
+            id={"offboarding-loan-#{loan.id}"}
+            class="rounded-box bg-base-100 p-3 space-y-2"
+          >
+            <p class="text-sm">
+              Kasbon {Hris.Payroll.format_rupiah(Hris.Loans.Loan.final_amount(loan))} ·
+              sisa
+              <strong class="tabular-nums">
+                {Hris.Payroll.format_rupiah(loan.outstanding_amount)}
+              </strong>
+              · {Hris.Loans.Loan.status_label(loan.status)}
+              <span :if={loan.exit_settlement_choice}>
+                · penyelesaian: {Hris.Loans.Loan.exit_choice_label(loan.exit_settlement_choice)}
+              </span>
+            </p>
+            <.form
+              for={%{}}
+              id={"offboarding-loan-settlement-#{loan.id}"}
+              phx-submit="loan_exit_settlement"
+              class="grid gap-2 sm:grid-cols-2"
+            >
+              <input type="hidden" name="loan_id" value={loan.id} />
+              <label class="form-control">
+                <span class="label-text">Pilihan penyelesaian</span>
+                <select name="exit_settlement_choice" class="select select-bordered min-h-11" required>
+                  <option value="">Pilih penyelesaian</option>
+                  <option
+                    :for={choice <- Hris.Loans.Loan.exit_choices()}
+                    value={choice}
+                    selected={choice == loan.exit_settlement_choice}
+                  >
+                    {Hris.Loans.Loan.exit_choice_label(choice)}
+                  </option>
+                </select>
+              </label>
+              <label class="form-control">
+                <span class="label-text">Catatan keputusan (wajib)</span>
+                <input
+                  type="text"
+                  name="exit_settlement_note"
+                  value={loan.exit_settlement_note}
+                  class="input input-bordered min-h-11"
+                  required
+                />
+              </label>
+              <.button
+                id={"offboarding-loan-settlement-submit-#{loan.id}"}
+                class="min-h-11 sm:col-span-2"
+              >
+                Catat Penyelesaian Kasbon
+              </.button>
+            </.form>
+          </article>
+          <.link navigate={~p"/hr/kasbon"} id="offboarding-loan-link" class="link link-primary">
+            Buka panel kasbon
+          </.link>
+        </div>
+      </section>
 
       <section
         :if={@access.hr_view}

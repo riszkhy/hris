@@ -26,7 +26,9 @@ defmodule Hris.Reports do
     Payroll,
     Offboarding,
     Onboarding,
+    Loans,
     Recruitment,
+    Reimbursements,
     Safety,
     ShiftSwaps,
     Thr,
@@ -44,7 +46,7 @@ defmodule Hris.Reports do
   @max_range_days 366
   @max_rows 50_000
 
-  @report_keys ~w(absensi lembur cuti payroll pph21 bpjs thr karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3)
+  @report_keys ~w(absensi lembur cuti payroll pph21 bpjs thr karyawan harian21 rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3 reimbursement kasbon)
   @formats ~w(csv xlsx pdf)
 
   # Dataset CSV terpisah per laporan ganda: {dataset_param, audit_report}
@@ -86,6 +88,16 @@ defmodule Hris.Reports do
     "k3" => %{
       "daftar" => "k3",
       "capa" => "k3_capa"
+    },
+    "reimbursement" => %{
+      "klaim" => "reimbursement",
+      "kategori" => "reimbursement_kategori",
+      "karyawan" => "reimbursement_karyawan"
+    },
+    "kasbon" => %{
+      "aktif" => "kasbon_aktif",
+      "potongan" => "kasbon_potongan",
+      "menunggak" => "kasbon_menunggak"
     }
   }
 
@@ -105,7 +117,9 @@ defmodule Hris.Reports do
     "onboarding" => "Laporan Onboarding",
     "offboarding" => "Laporan Offboarding",
     "tukar_shift" => "Laporan Tukar Shift",
-    "k3" => "Laporan K3"
+    "k3" => "Laporan K3",
+    "reimbursement" => "Laporan Reimbursement",
+    "kasbon" => "Laporan Kasbon"
   }
 
   @orientations %{
@@ -124,7 +138,9 @@ defmodule Hris.Reports do
     "onboarding" => :landscape,
     "offboarding" => :landscape,
     "tukar_shift" => :landscape,
-    "k3" => :landscape
+    "k3" => :landscape,
+    "reimbursement" => :landscape,
+    "kasbon" => :landscape
   }
 
   @source_paths %{
@@ -143,7 +159,9 @@ defmodule Hris.Reports do
     "onboarding" => "/hr/onboarding",
     "offboarding" => "/hr/offboarding",
     "tukar_shift" => "/hr/tukar-shift",
-    "k3" => "/hr/k3"
+    "k3" => "/hr/k3",
+    "reimbursement" => "/hr/reimbursement",
+    "kasbon" => "/hr/kasbon"
   }
 
   def report_keys, do: @report_keys
@@ -164,6 +182,12 @@ defmodule Hris.Reports do
   # Laporan THR (Sprint 23 FR-22): memuat dasar upah + nominal THR,
   # permission yang sama dengan payroll.
   def permission_for("thr"), do: "reports.export_payroll"
+  # Reimbursement (Sprint 24 FR-24): nominal keuangan karyawan,
+  # permission payroll + reimbursement.manage (permissions_for).
+  def permission_for("reimbursement"), do: "reports.export_payroll"
+  # Kasbon (Sprint 24 FR-25): nominal utang karyawan, permission
+  # payroll + loans.manage (permissions_for), tanpa alasan.
+  def permission_for("kasbon"), do: "reports.export_payroll"
   # Appraisal memuat nilai: permission export tersendiri setara
   # payroll, tidak cukup reports.export biasa (Sprint 15 §11.2).
   def permission_for("appraisal"), do: "reports.export_appraisal"
@@ -196,6 +220,12 @@ defmodule Hris.Reports do
   # K3 (Sprint 21 §11): reports.export DAN k3.view; tanpa nama
   # korban/bagian tubuh/pelapor/saksi/uraian bebas.
   def permissions_for("k3"), do: ["reports.export", "k3.view"]
+  # Reimbursement: reports.export_payroll DAN reimbursement.manage;
+  # tanpa keperluan detail/bukti di dataset.
+  def permissions_for("reimbursement"), do: ["reports.export_payroll", "reimbursement.manage"]
+  # Kasbon: reports.export_payroll DAN loans.manage; tanpa
+  # alasan keperluan di dataset.
+  def permissions_for("kasbon"), do: ["reports.export_payroll", "loans.manage"]
   def permissions_for(report), do: [permission_for(report)]
 
   @doc """
@@ -344,6 +374,19 @@ defmodule Hris.Reports do
     {:ok, Enum.filter(datasets, &(&1.key == "thr_ringkasan"))}
   end
 
+  # PDF reimbursement hanya ringkasan per kategori + per
+  # karyawan; rincian per klaim hanya CSV/XLSX (FR-24).
+  defp select_datasets("reimbursement", "pdf", _dataset_param, datasets) do
+    {:ok,
+     Enum.filter(datasets, &(&1.key in ["reimbursement_kategori", "reimbursement_karyawan"]))}
+  end
+
+  # PDF kasbon hanya aktif + sisa ringkas; potongan per periode
+  # + menunggak rincian hanya CSV/XLSX (FR-25).
+  defp select_datasets("kasbon", "pdf", _dataset_param, datasets) do
+    {:ok, Enum.filter(datasets, &(&1.key == "kasbon_aktif"))}
+  end
+
   defp select_datasets(_report, _format, _dataset_param, datasets), do: {:ok, datasets}
 
   defp check_row_limit(datasets) do
@@ -417,6 +460,8 @@ defmodule Hris.Reports do
   defp build_datasets("offboarding", params, _actor), do: build_offboarding(params)
   defp build_datasets("tukar_shift", params, _actor), do: build_tukar_shift(params)
   defp build_datasets("k3", params, _actor), do: build_k3(params)
+  defp build_datasets("reimbursement", params, _actor), do: build_reimbursement(params)
+  defp build_datasets("kasbon", params, _actor), do: build_kasbon(params)
 
   defp build_absensi(params) do
     today = Attendance.jakarta_today()
@@ -2972,6 +3017,298 @@ defmodule Hris.Reports do
       {id, ""} -> {:ok, id}
       _ -> {:error, "Katalog pelatihan tidak valid."}
     end
+  end
+
+  # Reimbursement per periode/kategori/karyawan (FR-24): rentang
+  # tanggal pengeluaran, filter status/kategori. Tanpa keperluan
+  # detail dan tanpa bukti di semua format; PDF ringkasan saja.
+  defp build_reimbursement(params) do
+    today = Attendance.jakarta_today()
+    default_from = Date.beginning_of_month(today)
+
+    with {:ok, date_from} <- parse_date(params["date_from"], default_from, "Tanggal mulai"),
+         {:ok, date_to} <- parse_date(params["date_to"], today, "Tanggal selesai"),
+         :ok <- check_range(date_from, date_to),
+         {:ok, status} <-
+           parse_choice(
+             params["status"],
+             Hris.Reimbursements.Claim.statuses(),
+             "Status klaim"
+           ),
+         {:ok, category_id} <- parse_category(params["category_id"]) do
+      claims =
+        Reimbursements.list_for_report(date_from, date_to,
+          status: status,
+          category_id: category_id
+        )
+
+      klaim = %Dataset{
+        key: "reimbursement",
+        sheet_name: "Klaim",
+        columns:
+          Dataset.columns([
+            {"Tanggal Pengeluaran", :date, 16},
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Kategori", :text, 24},
+            {"Status", :text, 20},
+            {"Nominal Diajukan", :money, 16},
+            {"Nominal Disetujui", :money, 16},
+            {"Kena Pajak", :text, 11},
+            {"Jalur Cair", :text, 16},
+            {"Tanggal Cair", :date, 13},
+            {"Diinput HR", :text, 11}
+          ]),
+        rows: Enum.map(claims, &reimbursement_row/1),
+        total_row: reimbursement_total_row(claims)
+      }
+
+      per_kategori = %Dataset{
+        key: "reimbursement_kategori",
+        sheet_name: "Per Kategori",
+        columns:
+          Dataset.columns([
+            {"Kategori", :text, 28},
+            {"Jumlah Klaim", :integer, 13},
+            {"Total Diajukan", :money, 16},
+            {"Total Disetujui", :money, 16},
+            {"Total Cair", :money, 16}
+          ]),
+        rows: reimbursement_summary_rows(claims, & &1.category_name)
+      }
+
+      per_karyawan = %Dataset{
+        key: "reimbursement_karyawan",
+        sheet_name: "Per Karyawan",
+        columns:
+          Dataset.columns([
+            {"Karyawan", :text, 34},
+            {"Jumlah Klaim", :integer, 13},
+            {"Total Diajukan", :money, 16},
+            {"Total Disetujui", :money, 16},
+            {"Total Cair", :money, 16}
+          ]),
+        rows:
+          reimbursement_summary_rows(
+            claims,
+            &"#{&1.employee.name} (#{&1.employee.employee_code})"
+          )
+      }
+
+      {:ok,
+       %{
+         datasets: [klaim, per_kategori, per_karyawan],
+         filters:
+           compact_filters(%{
+             "date_from" => Date.to_iso8601(date_from),
+             "date_to" => Date.to_iso8601(date_to),
+             "status" => status,
+             "category_id" => category_id
+           }),
+         file_filter: "#{Date.to_iso8601(date_from)}_#{Date.to_iso8601(date_to)}",
+         filter_summary:
+           "Tanggal pengeluaran #{format_date_id(date_from)} s.d. #{format_date_id(date_to)}",
+         note:
+           "Tanpa keperluan detail dan tanpa bukti struk. PDF ringkasan per kategori + per karyawan saja."
+       }}
+    end
+  end
+
+  defp reimbursement_row(claim) do
+    [
+      claim.expense_date,
+      claim.employee.employee_code,
+      claim.employee.name,
+      claim.category_name,
+      Hris.Reimbursements.Claim.status_label(claim.status),
+      claim.amount,
+      claim.approved_amount,
+      yes_no(claim.taxable),
+      if(claim.payout_method,
+        do: Hris.Reimbursements.Claim.payout_method_label(claim.payout_method)
+      ),
+      claim.paid_on,
+      yes_no(claim.input_by_hr)
+    ]
+  end
+
+  defp reimbursement_total_row(claims) do
+    [
+      "TOTAL",
+      nil,
+      nil,
+      nil,
+      nil,
+      Enum.sum(Enum.map(claims, & &1.amount)),
+      claims |> Enum.map(&(&1.approved_amount || 0)) |> Enum.sum(),
+      nil,
+      nil,
+      nil,
+      nil
+    ]
+  end
+
+  defp reimbursement_summary_rows(claims, key_fun) do
+    claims
+    |> Enum.group_by(key_fun)
+    |> Enum.sort_by(fn {key, _group} -> key end)
+    |> Enum.map(fn {key, group} ->
+      [
+        key,
+        length(group),
+        Enum.sum(Enum.map(group, & &1.amount)),
+        group |> Enum.map(&(&1.approved_amount || 0)) |> Enum.sum(),
+        group
+        |> Enum.filter(&(&1.status == "cair"))
+        |> Enum.map(&Hris.Reimbursements.Claim.payable_amount/1)
+        |> Enum.sum()
+      ]
+    end)
+  end
+
+  defp parse_category(nil), do: {:ok, nil}
+  defp parse_category(""), do: {:ok, nil}
+
+  defp parse_category(value) do
+    case Integer.parse(to_string(value)) do
+      {id, ""} -> {:ok, id}
+      _other -> {:error, "Kategori reimbursement tidak valid."}
+    end
+  end
+
+  # Kasbon (FR-25): aktif + sisa keadaan kini, rekap potongan
+  # cicilan terbit per periode rentang tanggal gajian, yang
+  # menunggak jadwal. Tanpa alasan keperluan di semua format;
+  # PDF aktif + sisa saja.
+  defp build_kasbon(params) do
+    today = Attendance.jakarta_today()
+    default_from = Date.beginning_of_month(today)
+
+    with {:ok, date_from} <- parse_date(params["date_from"], default_from, "Tanggal mulai"),
+         {:ok, date_to} <- parse_date(params["date_to"], today, "Tanggal selesai"),
+         :ok <- check_range(date_from, date_to) do
+      data = Loans.report_data(date_from, date_to)
+
+      aktif = %Dataset{
+        key: "kasbon_aktif",
+        sheet_name: "Aktif dan Sisa",
+        columns:
+          Dataset.columns([
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Status", :text, 22},
+            {"Nominal Disetujui", :money, 17},
+            {"Tenor (bulan)", :integer, 13},
+            {"Mulai Potong", :date, 13},
+            {"Tanggal Cair", :date, 13},
+            {"Cicilan Terpotong", :integer, 16},
+            {"Sisa Kasbon", :money, 16},
+            {"Penyelesaian Keluar", :text, 30}
+          ]),
+        rows: Enum.map(data.active, &kasbon_loan_row/1),
+        total_row: kasbon_loan_total_row(data.active)
+      }
+
+      potongan = %Dataset{
+        key: "kasbon_potongan",
+        sheet_name: "Potongan per Periode",
+        columns:
+          Dataset.columns([
+            {"Periode Gajian", :date, 15},
+            {"Kode Karyawan", :text, 14},
+            {"Nama", :text, 26},
+            {"Cicilan Ke", :integer, 11},
+            {"Nominal Jadwal", :money, 16},
+            {"Nominal Terpotong", :money, 17},
+            {"Batas 50% Terpicu", :text, 17},
+            {"Selisih Bergeser", :money, 16}
+          ]),
+        rows: Enum.map(data.deductions, &kasbon_deduction_row/1),
+        total_row: kasbon_deduction_total_row(data.deductions)
+      }
+
+      menunggak = %Dataset{
+        key: "kasbon_menunggak",
+        sheet_name: "Menunggak Jadwal",
+        columns: aktif.columns,
+        rows: Enum.map(data.overdue, &kasbon_loan_row/1),
+        total_row: kasbon_loan_total_row(data.overdue)
+      }
+
+      {:ok,
+       %{
+         datasets: [aktif, potongan, menunggak],
+         filters:
+           compact_filters(%{
+             "date_from" => Date.to_iso8601(date_from),
+             "date_to" => Date.to_iso8601(date_to)
+           }),
+         file_filter: "#{Date.to_iso8601(date_from)}_#{Date.to_iso8601(date_to)}",
+         filter_summary:
+           "Potongan periode gajian #{format_date_id(date_from)} s.d. #{format_date_id(date_to)}; aktif + sisa keadaan kini",
+         note:
+           "Tanpa alasan keperluan kasbon. PDF aktif + sisa saja. " <>
+             "Batas 50% PP 36/2021 Pasal 65; definisi pembayaran upah [konfirmasi HR/ahli]."
+       }}
+    end
+  end
+
+  defp kasbon_loan_row(loan) do
+    [
+      loan.employee.employee_code,
+      loan.employee.name,
+      Hris.Loans.Loan.status_label(loan.status),
+      Hris.Loans.Loan.final_amount(loan),
+      Hris.Loans.Loan.final_tenor(loan),
+      loan.start_period,
+      loan.disbursed_on,
+      loan.installments_paid_count,
+      loan.outstanding_amount,
+      if(loan.exit_settlement_choice,
+        do: Hris.Loans.Loan.exit_choice_label(loan.exit_settlement_choice)
+      )
+    ]
+  end
+
+  defp kasbon_loan_total_row(loans) do
+    [
+      "TOTAL",
+      nil,
+      nil,
+      Enum.sum(Enum.map(loans, &Hris.Loans.Loan.final_amount/1)),
+      nil,
+      nil,
+      nil,
+      nil,
+      Enum.sum(Enum.map(loans, & &1.outstanding_amount)),
+      nil
+    ]
+  end
+
+  defp kasbon_deduction_row(repayment) do
+    [
+      repayment.period_payday,
+      repayment.loan.employee.employee_code,
+      repayment.loan.employee.name,
+      repayment.installment_number,
+      repayment.planned_amount,
+      repayment.amount,
+      yes_no(repayment.capped),
+      repayment.cap_shortfall
+    ]
+  end
+
+  defp kasbon_deduction_total_row(deductions) do
+    [
+      "TOTAL",
+      nil,
+      nil,
+      nil,
+      Enum.sum(Enum.map(deductions, &(&1.planned_amount || 0))),
+      Enum.sum(Enum.map(deductions, & &1.amount)),
+      nil,
+      Enum.sum(Enum.map(deductions, & &1.cap_shortfall))
+    ]
   end
 
   ## Parsing parameter (tidak valid = pesan Bahasa Indonesia, bukan 500)

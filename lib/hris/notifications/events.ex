@@ -801,6 +801,478 @@ defmodule Hris.Notifications.Events do
     Notifications.merge_results(results)
   end
 
+  ## Reimbursement (FR-24 Sprint 24)
+
+  # Email selalu netral: tanpa nominal, tanpa keperluan, tanpa
+  # nama (aturan lama nominal tidak pernah di email).
+  @reimbursement_email "Ada kabar reimbursement di HRIS. Buka halaman Klaim Saya / panel reimbursement untuk melihat rinciannya."
+
+  defp reimbursement_attrs(claim, event_type, title, body, path, dedupe) do
+    %{
+      event_type: event_type,
+      category: "reimbursement",
+      title: title,
+      body: body,
+      email_body: @reimbursement_email,
+      path: path,
+      entity_type: "reimbursement_claim",
+      entity_id: claim.id,
+      dedupe_key: dedupe
+    }
+  end
+
+  @doc "Klaim baru -> atasan snapshot, atau pemegang reimbursement.manage (tanpa atasan/langsung HR)."
+  def reimbursement_created(claim) do
+    employee = employee!(claim.employee_id)
+    label = "klaim reimbursement #{claim.category_name} #{employee.name}"
+
+    if claim.status == "menunggu_atasan" do
+      queue_notify(claim, "reimbursement.manage", %{
+        supervisor:
+          reimbursement_attrs(
+            claim,
+            "reimbursement_pending_supervisor",
+            "Klaim reimbursement menunggu persetujuan",
+            "Pengajuan #{label} menunggu persetujuan Anda.",
+            "/atasan/klaim",
+            "reimbursement_pending_supervisor:#{claim.id}"
+          ),
+        hr_no_supervisor:
+          reimbursement_attrs(
+            claim,
+            "reimbursement_pending_hr",
+            "Klaim reimbursement menunggu persetujuan HR",
+            "Tanpa atasan: pengajuan #{label} menunggu persetujuan HR.",
+            "/hr/reimbursement",
+            "reimbursement_pending_hr:#{claim.id}"
+          ),
+        hr_diverted: fn supervisor_name ->
+          reimbursement_attrs(
+            claim,
+            "reimbursement_pending_hr",
+            "Klaim reimbursement menunggu tahap atasan",
+            "Atasan #{supervisor_name} belum punya akun aktif; pengajuan #{label} menunggu tahap atasan.",
+            "/hr/reimbursement",
+            "reimbursement_pending_hr:#{claim.id}"
+          )
+        end
+      })
+    else
+      prefix = if claim.supervisor_missing, do: "Tanpa atasan: ", else: ""
+
+      notify_permission_holders(
+        "reimbursement.manage",
+        reimbursement_attrs(
+          claim,
+          "reimbursement_pending_hr",
+          "Klaim reimbursement menunggu persetujuan HR",
+          "#{prefix}Pengajuan #{label} menunggu persetujuan HR.",
+          "/hr/reimbursement",
+          "reimbursement_pending_hr:#{claim.id}"
+        ),
+        exclude_user_ids: [employee.user_id, claim.submitted_by_id]
+      )
+    end
+  end
+
+  @doc "Atasan menyetujui -> pemegang reimbursement.manage + pemohon."
+  def reimbursement_supervisor_approved(claim, actor_user_id) do
+    employee = employee!(claim.employee_id)
+
+    hr_result =
+      notify_permission_holders(
+        "reimbursement.manage",
+        reimbursement_attrs(
+          claim,
+          "reimbursement_pending_hr",
+          "Klaim reimbursement menunggu persetujuan HR",
+          "Pengajuan klaim reimbursement #{claim.category_name} #{employee.name} disetujui atasan dan menunggu persetujuan HR.",
+          "/hr/reimbursement",
+          "reimbursement_pending_hr:#{claim.id}"
+        ),
+        exclude_user_ids: [actor_user_id, employee.user_id]
+      )
+
+    applicant_result =
+      applicant_decision(
+        employee,
+        actor_user_id,
+        reimbursement_attrs(
+          claim,
+          "reimbursement_approved_supervisor",
+          "Klaim reimbursement disetujui atasan",
+          "Klaim reimbursement #{claim.category_name} Anda disetujui atasan, menunggu persetujuan HR.",
+          "/klaim-saya",
+          "reimbursement_approved_supervisor:#{claim.id}"
+        )
+      )
+
+    Notifications.merge_results([hr_result, applicant_result])
+  end
+
+  @doc "Klaim ditolak (atasan/HR) -> pemohon, alasan ikut (miliknya sendiri)."
+  def reimbursement_rejected(claim, actor_user_id) do
+    employee = employee!(claim.employee_id)
+
+    applicant_decision(
+      employee,
+      actor_user_id,
+      reimbursement_attrs(
+        claim,
+        "reimbursement_rejected",
+        "Klaim reimbursement ditolak",
+        "Klaim reimbursement #{claim.category_name} Anda ditolak. Alasan: #{claim.rejection_reason}",
+        "/klaim-saya",
+        "reimbursement_rejected:#{claim.id}"
+      )
+    )
+  end
+
+  @doc "HR menyetujui -> pemohon (jalur cair disebut, nominal tidak di email)."
+  def reimbursement_approved(claim, actor_user_id) do
+    employee = employee!(claim.employee_id)
+
+    jalur =
+      if claim.payout_method == "transfer_manual",
+        do: "cair lewat transfer manual",
+        else: "cair lewat payroll berikutnya"
+
+    applicant_decision(
+      employee,
+      actor_user_id,
+      reimbursement_attrs(
+        claim,
+        "reimbursement_approved",
+        "Klaim reimbursement disetujui",
+        "Klaim reimbursement #{claim.category_name} Anda disetujui dan akan #{jalur}.",
+        "/klaim-saya",
+        "reimbursement_approved:#{claim.id}"
+      )
+    )
+  end
+
+  @doc "Klaim cair (payroll terbit/transfer manual) -> pemohon."
+  def reimbursement_paid(claim, actor_user_id) do
+    employee = employee!(claim.employee_id)
+
+    applicant_decision(
+      employee,
+      actor_user_id,
+      reimbursement_attrs(
+        claim,
+        "reimbursement_paid",
+        "Klaim reimbursement cair",
+        "Klaim reimbursement #{claim.category_name} Anda sudah cair.",
+        "/klaim-saya",
+        "reimbursement_paid:#{claim.id}"
+      )
+    )
+  end
+
+  @doc "Klaim dibatalkan pengaju -> pemegang reimbursement.manage."
+  def reimbursement_cancelled(claim, actor_user_id) do
+    employee = employee!(claim.employee_id)
+
+    notify_permission_holders(
+      "reimbursement.manage",
+      reimbursement_attrs(
+        claim,
+        "reimbursement_cancelled",
+        "Klaim reimbursement dibatalkan",
+        "Pengajuan klaim reimbursement #{claim.category_name} #{employee.name} dibatalkan pengaju.",
+        "/hr/reimbursement",
+        "reimbursement_cancelled:#{claim.id}"
+      ),
+      exclude_user_ids: [actor_user_id, employee.user_id]
+    )
+  end
+
+  ## Kasbon (FR-25 Sprint 24)
+
+  # Email selalu netral: tanpa nominal, tanpa alasan keperluan,
+  # tanpa nama. Isi in-app juga tanpa nominal/alasan; atasan
+  # tidak pernah menerima kabar kasbon bawahannya.
+  @loan_email "Ada kabar kasbon di HRIS. Buka halaman Klaim & Kasbon Saya / panel kasbon untuk melihat rinciannya."
+
+  defp loan_attrs(loan, event_type, title, body, path, dedupe) do
+    %{
+      event_type: event_type,
+      category: "kasbon",
+      title: title,
+      body: body,
+      email_body: @loan_email,
+      path: path,
+      entity_type: "employee_loan",
+      entity_id: loan.id,
+      dedupe_key: dedupe
+    }
+  end
+
+  defp loan_managers(loan, actor_user_id, event_type, title, body, dedupe) do
+    employee = employee!(loan.employee_id)
+
+    notify_permission_holders(
+      "loans.manage",
+      loan_attrs(loan, event_type, title, body, "/hr/kasbon", dedupe),
+      exclude_user_ids: [actor_user_id, employee.user_id]
+    )
+  end
+
+  defp loan_employee(loan, actor_user_id, event_type, title, body, dedupe) do
+    employee = employee!(loan.employee_id)
+
+    applicant_decision(
+      employee,
+      actor_user_id,
+      loan_attrs(loan, event_type, title, body, "/klaim-saya", dedupe)
+    )
+  end
+
+  @doc "Pengajuan kasbon baru -> pemegang loans.manage (bukan atasan)."
+  def loan_submitted(loan, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    loan_managers(
+      loan,
+      actor_user_id,
+      "loan_submitted",
+      "Pengajuan kasbon menunggu pemeriksaan",
+      "Pengajuan kasbon #{employee.name} menunggu pemeriksaan HR.",
+      "loan_submitted:#{loan.id}"
+    )
+  end
+
+  @doc "Sudah diperiksa -> loans.manage lain (penyetuju kedua) + pemohon."
+  def loan_reviewed(loan, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    managers =
+      loan_managers(
+        loan,
+        actor_user_id,
+        "loan_reviewed",
+        "Kasbon menunggu persetujuan kedua",
+        "Pengajuan kasbon #{employee.name} sudah diperiksa dan menunggu persetujuan kedua.",
+        "loan_reviewed:#{loan.id}"
+      )
+
+    applicant =
+      loan_employee(
+        loan,
+        actor_user_id,
+        "loan_reviewed",
+        "Kasbon sudah diperiksa",
+        "Pengajuan kasbon Anda sudah diperiksa HR, menunggu persetujuan kedua.",
+        "loan_reviewed_employee:#{loan.id}"
+      )
+
+    Notifications.merge_results([managers, applicant])
+  end
+
+  @doc "Disetujui penyetuju kedua -> pemohon (kesepakatan menunggu)."
+  def loan_approved(loan, actor_user_id) do
+    loan_employee(
+      loan,
+      actor_user_id,
+      "loan_approved",
+      "Kasbon disetujui — kesepakatan menunggu",
+      "Pengajuan kasbon Anda disetujui. Buka Klaim & Kasbon Saya untuk membaca " <>
+        "ringkasan kesepakatan dan menyetujui pemotongan cicilan.",
+      "loan_approved:#{loan.id}"
+    )
+  end
+
+  @doc "Ditolak -> pemohon, alasan ikut (miliknya sendiri; email tetap netral)."
+  def loan_rejected(loan, actor_user_id) do
+    loan_employee(
+      loan,
+      actor_user_id,
+      "loan_rejected",
+      "Kasbon ditolak",
+      "Pengajuan kasbon Anda ditolak. Alasan: #{loan.rejection_reason}",
+      "loan_rejected:#{loan.id}"
+    )
+  end
+
+  @doc "Kesepakatan terpenuhi -> loans.manage (siap cair)."
+  def loan_agreement_done(loan, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    loan_managers(
+      loan,
+      actor_user_id,
+      "loan_agreement_done",
+      "Kasbon siap cair",
+      "Kesepakatan kasbon #{employee.name} terpenuhi dan siap dicairkan.",
+      "loan_agreement_done:#{loan.id}"
+    )
+  end
+
+  @doc "Cair tercatat -> pemohon."
+  def loan_disbursed(loan, actor_user_id) do
+    loan_employee(
+      loan,
+      actor_user_id,
+      "loan_disbursed",
+      "Kasbon cair",
+      "Kasbon Anda sudah dicairkan dan cicilannya akan dipotong lewat slip gaji.",
+      "loan_disbursed:#{loan.id}"
+    )
+  end
+
+  @doc "Dibatalkan sebelum cair -> loans.manage + pemohon (yang bukan pelaku)."
+  def loan_cancelled(loan, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    managers =
+      loan_managers(
+        loan,
+        actor_user_id,
+        "loan_cancelled",
+        "Kasbon dibatalkan",
+        "Pengajuan kasbon #{employee.name} dibatalkan sebelum cair.",
+        "loan_cancelled:#{loan.id}"
+      )
+
+    applicant =
+      loan_employee(
+        loan,
+        actor_user_id,
+        "loan_cancelled",
+        "Kasbon dibatalkan",
+        "Pengajuan kasbon Anda dibatalkan sebelum cair.",
+        "loan_cancelled_employee:#{loan.id}"
+      )
+
+    Notifications.merge_results([managers, applicant])
+  end
+
+  @doc "Cicilan menyusut batas 50% Pasal 65 -> loans.manage + pemohon, per cicilan."
+  def loan_installment_capped(loan, repayment, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    managers =
+      loan_managers(
+        loan,
+        actor_user_id,
+        "loan_installment_capped",
+        "Cicilan kasbon dikurangi batas 50%",
+        "Cicilan kasbon #{employee.name} periode ini dikurangi batas 50% " <>
+          "PP 36/2021 Pasal 65; selisihnya bergeser ke periode berikutnya.",
+        "loan_installment_capped:#{repayment.id}"
+      )
+
+    applicant =
+      loan_employee(
+        loan,
+        actor_user_id,
+        "loan_installment_capped",
+        "Cicilan kasbon dikurangi batas 50%",
+        "Cicilan kasbon Anda periode ini dikurangi batas 50% PP 36/2021 " <>
+          "Pasal 65; selisihnya bergeser ke periode berikutnya, tanpa denda/bunga.",
+        "loan_installment_capped_employee:#{repayment.id}"
+      )
+
+    Notifications.merge_results([managers, applicant])
+  end
+
+  @doc "Jadwal memanjang -> loans.manage."
+  def loan_overdue_schedule(loan, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    loan_managers(
+      loan,
+      actor_user_id,
+      "loan_overdue_schedule",
+      "Kasbon menunggak jadwal",
+      "Jadwal cicilan kasbon #{employee.name} memanjang melewati tenor awal " <>
+        "(menunggak jadwal, tanpa denda/bunga).",
+      "loan_overdue_schedule:#{loan.id}:#{loan.installments_paid_count}"
+    )
+  end
+
+  @doc "Lunas -> pemohon + loans.manage."
+  def loan_paid_off(loan, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    managers =
+      loan_managers(
+        loan,
+        actor_user_id,
+        "loan_paid_off",
+        "Kasbon lunas",
+        "Kasbon #{employee.name} sudah lunas.",
+        "loan_paid_off:#{loan.id}"
+      )
+
+    applicant =
+      loan_employee(
+        loan,
+        actor_user_id,
+        "loan_paid_off",
+        "Kasbon lunas",
+        "Kasbon Anda sudah lunas. Terima kasih.",
+        "loan_paid_off_employee:#{loan.id}"
+      )
+
+    Notifications.merge_results([managers, applicant])
+  end
+
+  @doc "Penghapusan diajukan -> loans.manage lain (persetujuan kedua)."
+  def loan_writeoff_requested(loan, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    loan_managers(
+      loan,
+      actor_user_id,
+      "loan_writeoff_requested",
+      "Penghapusan kasbon menunggu persetujuan kedua",
+      "Penghapusan sisa kasbon #{employee.name} diajukan dan menunggu persetujuan kedua.",
+      "loan_writeoff_requested:#{loan.id}:#{loan.writeoff_requested_at}"
+    )
+  end
+
+  @doc "Dihapuskan -> pemohon + loans.manage."
+  def loan_writeoff_approved(loan, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    managers =
+      loan_managers(
+        loan,
+        actor_user_id,
+        "loan_writeoff_approved",
+        "Kasbon dihapuskan",
+        "Sisa kasbon #{employee.name} dihapuskan perusahaan dengan persetujuan kedua.",
+        "loan_writeoff_approved:#{loan.id}"
+      )
+
+    applicant =
+      loan_employee(
+        loan,
+        actor_user_id,
+        "loan_writeoff_approved",
+        "Kasbon dihapuskan",
+        "Sisa kasbon Anda dihapuskan perusahaan.",
+        "loan_writeoff_approved_employee:#{loan.id}"
+      )
+
+    Notifications.merge_results([managers, applicant])
+  end
+
+  @doc "Penyelesaian keluar dicatat -> loans.manage lain."
+  def loan_exit_settlement(loan, actor_user_id) do
+    employee = employee!(loan.employee_id)
+
+    loan_managers(
+      loan,
+      actor_user_id,
+      "loan_exit_settlement",
+      "Penyelesaian kasbon karyawan keluar dicatat",
+      "Pilihan penyelesaian sisa kasbon #{employee.name} sudah dicatat HR.",
+      "loan_exit_settlement:#{loan.id}:#{loan.exit_settlement_at}"
+    )
+  end
+
   ## Resolusi penerima antrean (dipakai pengingat antrean §7.5)
 
   @doc """
@@ -811,6 +1283,20 @@ defmodule Hris.Notifications.Events do
   """
   def overtime_queue_groups(request), do: queue_groups(request, "overtime.approve_hr")
   def leave_queue_groups(request), do: queue_groups(request, "leave.approve_hr")
+  def reimbursement_queue_groups(claim), do: queue_groups(claim, "reimbursement.manage")
+
+  @doc "Penerima pengingat antrean kasbon: pemegang loans.manage selain pemohon (atasan tidak pernah)."
+  def loan_queue_groups(loan) do
+    employee = employee!(loan.employee_id)
+
+    ids =
+      "loans.manage"
+      |> Authorization.users_with_permission()
+      |> Enum.map(& &1.id)
+      |> Enum.reject(&(&1 == employee.user_id))
+
+    [{ids, :hr_stage}]
+  end
 
   def correction_queue_groups(correction) do
     employee = employee!(correction.employee_id)

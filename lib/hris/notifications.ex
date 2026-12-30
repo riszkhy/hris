@@ -347,9 +347,17 @@ defmodule Hris.Notifications do
     Map.new(categories(), fn category -> {category, Map.get(stored, category, true)} end)
   end
 
-  def set_email_preference(user_id, category, enabled)
-      when category in ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding tukar_shift) and
-             is_boolean(enabled) do
+  # Kategori valid mengikuti Notification.categories() (daftar
+  # tumbuh per sprint; guard lama tertinggal kategori baru).
+  def set_email_preference(user_id, category, enabled) when is_boolean(enabled) do
+    if category not in categories() do
+      {:error, :unknown_category}
+    else
+      do_set_email_preference(user_id, category, enabled)
+    end
+  end
+
+  defp do_set_email_preference(user_id, category, enabled) do
     %Preference{}
     |> Preference.changeset(%{
       user_id: user_id,

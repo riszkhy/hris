@@ -704,7 +704,7 @@ defmodule Hris.ThrTest do
     end
 
     test "tanpa permission baru (43) dan baris THR tidak bisa manual" do
-      assert length(Authorization.permission_keys()) == 43
+      assert length(Authorization.permission_keys()) == 45
 
       hr = hr_user()
       employee = employee_with_salary!(%{name: "Guard THR", hire_date: ~D[2025-01-01]})

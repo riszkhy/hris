@@ -626,6 +626,6 @@ defmodule Hris.SpecialLeaveTest do
   end
 
   test "permission tetap 43, tanpa permission baru" do
-    assert length(Hris.Authorization.permission_keys()) == 43
+    assert length(Hris.Authorization.permission_keys()) == 45
   end
 end

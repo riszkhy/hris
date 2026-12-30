@@ -18,7 +18,7 @@ defmodule Hris.SettingTest do
     assert Enum.sort(Enum.map(hr.permissions, & &1.permission)) ==
              Enum.sort(Authorization.permission_keys() -- ["payroll.approve", "payroll.rates"])
 
-    assert length(Authorization.permission_keys()) == 43
+    assert length(Authorization.permission_keys()) == 45
 
     assert Enum.map(Roles.get_role_by_slug!("atasan").permissions, & &1.permission) == [
              "k3.report"

@@ -54,13 +54,18 @@ defmodule HrisWeb.Layouts do
     {"/hr/tukar-shift", "Tukar Shift", "hero-arrows-right-left",
      ["shift_swaps.view", "shift_swaps.manage"]},
     # K3 (Sprint 21): view atau manage.
-    {"/hr/k3", "K3", "hero-shield-check", ["k3.view", "k3.manage"]}
+    {"/hr/k3", "K3", "hero-shield-check", ["k3.view", "k3.manage"]},
+    # Reimbursement (Sprint 24 FR-24).
+    {"/hr/reimbursement", "Reimbursement", "hero-receipt-percent", "reimbursement.manage"},
+    # Kasbon (Sprint 24 FR-25).
+    {"/hr/kasbon", "Kasbon", "hero-banknotes", "loans.manage"}
   ]
 
   @atasan_menus [
     {"/atasan/lembur", "Lembur Bawahan", "hero-bolt"},
     {"/atasan/cuti", "Cuti Bawahan", "hero-sun"},
-    {"/atasan/dokumen", "Dokumen Bawahan", "hero-folder-open"}
+    {"/atasan/dokumen", "Dokumen Bawahan", "hero-folder-open"},
+    {"/atasan/klaim", "Klaim Bawahan", "hero-receipt-percent"}
   ]
 
   @doc """
@@ -481,6 +486,9 @@ defmodule HrisWeb.Layouts do
       [
         {"/lembur-saya", "Lembur Saya", "hero-bolt"},
         {"/dokumen-saya", "Dokumen Saya", "hero-folder-open"},
+        # Klaim & Kasbon Saya (Sprint 24 FR-24/25): sidebar
+        # desktop + Beranda/Profil mobile, bawah HP tetap 6.
+        {"/klaim-saya", "Klaim & Kasbon Saya", "hero-receipt-percent"},
         # Interview Saya (Sprint 14): sidebar desktop saja, navigasi
         # bawah HP tetap 6 menu.
         {"/interview-saya", "Interview Saya", "hero-chat-bubble-left-right"}

@@ -153,6 +153,12 @@ defmodule HrisWeb.Router do
       # atasan ringkasan departemen tanpa pelapor/korban.
       live "/lapor-k3", LaporK3Live, :index
       live "/atasan/k3", Atasan.K3Live.Index, :index
+      # Klaim & Kasbon (FR-24/25 Sprint 24): login wajib;
+      # karyawan hanya klaim + kasbon sendiri, atasan hanya
+      # antrean klaim bawahan snapshot (kasbon atasan tidak ada
+      # akses), ditegakkan relasi di konteks.
+      live "/klaim-saya", KlaimSayaLive, :index
+      live "/atasan/klaim", Atasan.ReimbursementLive.Index, :index
       # Appraisal Bawahan (FR-13 Sprint 15): login wajib; hanya
       # peserta yang dinilai user login + hasil terbit bawahan
       # langsung, ditegakkan access/2 konteks.
@@ -176,6 +182,18 @@ defmodule HrisWeb.Router do
     # Lampiran K3 (FR-19 Sprint 21): controller terautentikasi,
     # foto hanya k3.manage + investigator + audit sebelum kirim.
     get "/k3/lampiran/:id", K3AttachmentController, :show
+    # Bukti klaim reimbursement (FR-24): controller terautentikasi,
+    # otorisasi access/2 (pemilik/atasan penyetuju/manage) + audit
+    # sebelum kirim.
+    get "/klaim/:id/bukti", ReimbursementReceiptController, :receipt
+    get "/klaim/:id/bukti-transfer", ReimbursementReceiptController, :proof
+    # Berkas kasbon (FR-25): controller terautentikasi, otorisasi
+    # access/2 (pemilik/loans.manage, atasan tidak pernah) +
+    # audit sebelum kirim.
+    get "/kasbon/:id/kesepakatan", LoanFileController, :agreement
+    get "/kasbon/:id/tanda-tangan", LoanFileController, :signature
+    get "/kasbon/:id/bukti-cair", LoanFileController, :disbursement_proof
+    get "/kasbon/:id/bukti-bayar/:repayment_id", LoanFileController, :repayment_proof
     # CV pelamar (FR-12 Sprint 14): controller terautentikasi,
     # recruitment.view/manage atau interviewer ditugaskan; audit
     # sebelum kirim. Di scope login (bukan izin HR) agar interviewer
@@ -473,6 +491,26 @@ defmodule HrisWeb.Router do
       live "/k3", K3Live.Index, :index
       live "/k3/statistik", K3Live.Statistics, :index
       live "/k3/:id", K3Live.Show, :show
+    end
+
+    # Reimbursement HR (FR-24 Sprint 24): reimbursement.manage.
+    live_session :require_reimbursement_manage,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "reimbursement.manage"}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/reimbursement", ReimbursementLive.Index, :index
+    end
+
+    # Kasbon HR/Finance (FR-25 Sprint 24): loans.manage.
+    live_session :require_loans_manage,
+      on_mount: [
+        {HrisWeb.UserAuth, :require_authenticated},
+        {HrisWeb.UserAuth, {:require_permission, "loans.manage"}},
+        {HrisWeb.NotificationHooks, :default}
+      ] do
+      live "/kasbon", LoanLive.Index, :index
     end
 
     live_session :require_employees_import,

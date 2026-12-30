@@ -254,7 +254,7 @@ defmodule Hris.BpjsRecapTest do
     end
 
     test "izin: payroll.view saja tidak bisa menandai, payroll.manage bisa; tanpa permission baru" do
-      assert length(Authorization.permission_keys()) == 43
+      assert length(Authorization.permission_keys()) == 45
       viewer = user_with_permissions_fixture(["payroll.view"])
       manager = user_with_permissions_fixture(["payroll.manage"])
       %{run: run} = run_with_slips!()
@@ -511,7 +511,7 @@ defmodule Hris.BpjsRecapTest do
       run_migration.(:up)
 
       assert Repo.aggregate(Recap, :count) == 0
-      assert length(Authorization.permission_keys()) == 43
+      assert length(Authorization.permission_keys()) == 45
 
       # Rekap periode lama bisa ditandai retroaktif sesudah up.
       assert {:ok, recap} =

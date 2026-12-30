@@ -47,6 +47,21 @@ defmodule HrisWeb.BerandaSayaLive do
           :pending_leave,
           Enum.filter(Leave.list_for_employee(employee.id), &(&1.status in @pending_statuses))
         )
+        |> assign(
+          :active_loans,
+          Enum.filter(
+            Hris.Loans.list_for_employee(employee.id),
+            &(&1.status in (Hris.Loans.Loan.waiting_statuses() ++
+                              Hris.Loans.Loan.active_statuses()))
+          )
+        )
+        |> assign(
+          :pending_claims,
+          Enum.filter(
+            Hris.Reimbursements.list_for_employee(employee.id),
+            &(&1.status in (@pending_statuses ++ ["disetujui"]))
+          )
+        )
       else
         socket
         |> assign(:today_status, nil)
@@ -54,6 +69,8 @@ defmodule HrisWeb.BerandaSayaLive do
         |> assign(:balance, nil)
         |> assign(:pending_overtime, [])
         |> assign(:pending_leave, [])
+        |> assign(:pending_claims, [])
+        |> assign(:active_loans, [])
       end
 
     {:ok, socket}
@@ -155,6 +172,39 @@ defmodule HrisWeb.BerandaSayaLive do
               )} — {Hris.Leave.Request.status_label(request.status)}
             </li>
           </ul>
+        </section>
+
+        <section id="pending-loans-card" class="card bg-base-200 p-4 space-y-2">
+          <h2 class="font-semibold">Kasbon saya</h2>
+          <p :if={@active_loans == []} id="no-active-loans">
+            Tidak ada kasbon menunggu atau aktif.
+          </p>
+          <ul class="space-y-1">
+            <li :for={loan <- @active_loans} id={"active-loan-#{loan.id}"}>
+              Kasbon — {Hris.Loans.Loan.status_label(loan.status)}
+              <span :if={loan.status in Hris.Loans.Loan.active_statuses()}>
+                · sisa {Hris.Payroll.format_rupiah(loan.outstanding_amount)}
+              </span>
+            </li>
+          </ul>
+          <.link navigate={~p"/klaim-saya"} id="beranda-loans-link" class="link link-primary">
+            Buka Klaim & Kasbon Saya
+          </.link>
+        </section>
+
+        <section id="pending-claims-card" class="card bg-base-200 p-4 space-y-2">
+          <h2 class="font-semibold">Klaim reimbursement</h2>
+          <p :if={@pending_claims == []} id="no-pending-claims">
+            Tidak ada klaim yang menunggu persetujuan atau belum cair.
+          </p>
+          <ul class="space-y-1">
+            <li :for={claim <- @pending_claims} id={"pending-claim-#{claim.id}"}>
+              {claim.category_name} — {Hris.Reimbursements.Claim.status_label(claim.status)}
+            </li>
+          </ul>
+          <.link navigate={~p"/klaim-saya"} id="beranda-claims-link" class="link link-primary">
+            Buka Klaim & Kasbon Saya
+          </.link>
         </section>
 
         <section id="pwa-install-card" class="card bg-base-200 p-4 space-y-2">

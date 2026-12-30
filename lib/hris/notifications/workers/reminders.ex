@@ -46,6 +46,13 @@ defmodule Hris.Notifications.Workers.Reminders do
     lewat tenggat, CAPA H-3/H-1/lewat, lapor eksternal
     perlu_belum menua >3 hari (kategori `k3`, isi netral tanpa
     korban/pelapor).
+  - Reimbursement (FR-24 Sprint 24): antrean klaim pola yang sama
+    (>2x24 jam, maks 3x), kategori `reimbursement`, email tanpa
+    nominal/keperluan.
+  - Kasbon (FR-25 Sprint 24): antrean pemeriksaan/persetujuan/
+    kesepakatan pola yang sama, kategori `kasbon`, hanya
+    `loans.manage` (atasan tidak pernah), email tanpa
+    nominal/alasan.
   - Email `tertunda_prasyarat` umur < 7 hari dijadwalkan ulang
     bila mailer kini terkonfigurasi.
   - Retensi tanggal 1: notifikasi sudah dibaca > 12 bulan dihapus;
@@ -531,7 +538,89 @@ defmodule Hris.Notifications.Workers.Reminders do
         end
       end)
 
-    (overtime ++ leave ++ corrections)
+    reimbursement =
+      Repo.all(
+        from c in Hris.Reimbursements.Claim,
+          where: c.status in ["menunggu_atasan", "menunggu_hr"],
+          order_by: [asc: c.inserted_at]
+      )
+      |> Enum.flat_map(fn claim ->
+        case reminder_sequence(stage_started_at(claim), now) do
+          nil ->
+            []
+
+          ke ->
+            employee = Repo.get!(Employee, claim.employee_id)
+            days = waiting_days(stage_started_at(claim), now)
+
+            attrs = %{
+              event_type: "queue_reminder",
+              category: "reimbursement",
+              title: "Pengingat: klaim reimbursement menunggu persetujuan",
+              body:
+                "Pengajuan klaim reimbursement #{claim.category_name} #{employee.name} " <>
+                  "sudah menunggu #{days} hari di tahap #{stage_label(claim.status)}.",
+              email_body:
+                "Ada klaim reimbursement menunggu persetujuan di HRIS. " <>
+                  "Buka panel reimbursement untuk melihat rinciannya.",
+              path:
+                if(claim.status == "menunggu_atasan",
+                  do: "/atasan/klaim",
+                  else: "/hr/reimbursement"
+                ),
+              entity_type: "reimbursement_claim",
+              entity_id: claim.id,
+              dedupe_key: "queue_reminder:reimbursement_claim:#{claim.id}:#{ke}"
+            }
+
+            notify_groups(Events.reimbursement_queue_groups(claim), attrs)
+        end
+      end)
+
+    kasbon =
+      Repo.all(
+        from l in Hris.Loans.Loan,
+          where:
+            l.status in ["menunggu_pemeriksaan", "menunggu_persetujuan", "menunggu_kesepakatan"],
+          order_by: [asc: l.inserted_at]
+      )
+      |> Enum.flat_map(fn loan ->
+        stage_at =
+          case loan.status do
+            "menunggu_persetujuan" -> loan.reviewed_at || loan.inserted_at
+            "menunggu_kesepakatan" -> loan.approved_at || loan.inserted_at
+            _other -> loan.inserted_at
+          end
+
+        case reminder_sequence(stage_at, now) do
+          nil ->
+            []
+
+          ke ->
+            employee = Repo.get!(Employee, loan.employee_id)
+            days = waiting_days(stage_at, now)
+
+            attrs = %{
+              event_type: "queue_reminder",
+              category: "kasbon",
+              title: "Pengingat: kasbon menunggu proses",
+              body:
+                "Pengajuan kasbon #{employee.name} sudah menunggu #{days} hari " <>
+                  "di tahap #{Hris.Loans.Loan.status_label(loan.status)}.",
+              email_body:
+                "Ada kasbon menunggu proses di HRIS. " <>
+                  "Buka panel kasbon untuk melihat rinciannya.",
+              path: "/hr/kasbon",
+              entity_type: "employee_loan",
+              entity_id: loan.id,
+              dedupe_key: "queue_reminder:employee_loan:#{loan.id}:#{loan.status}:#{ke}"
+            }
+
+            notify_groups(Events.loan_queue_groups(loan), attrs)
+        end
+      end)
+
+    (overtime ++ leave ++ corrections ++ reimbursement ++ kasbon)
     |> Notifications.merge_results()
     |> stringify_counts()
   end

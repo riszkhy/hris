@@ -112,6 +112,21 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
         Hris.Thr.dashboard_panel(summary.today)
       end
 
+    # Panel reimbursement (Sprint 24 FR-24): hitungan antrean +
+    # belum cair, hanya reimbursement.manage, tanpa nominal.
+    reimbursement_panel =
+      if Hris.Reimbursements.can_manage?(user) do
+        Hris.Reimbursements.dashboard_panel()
+      end
+
+    # Panel kasbon (Sprint 24 FR-25): hitungan antrean/aktif/
+    # menunggak/batas 50%, hanya loans.manage, tanpa nominal
+    # per orang.
+    loan_panel =
+      if Hris.Loans.can_manage?(user) do
+        Hris.Loans.dashboard_panel()
+      end
+
     tax_panel? = Hris.Authorization.can?(user, "payroll.tax")
 
     correction_panel =
@@ -134,6 +149,8 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
      |> assign(:bpjs_panel, bpjs_panel)
      |> assign(:thr_panel, thr_panel)
      |> assign(:leave_panel, leave_panel)
+     |> assign(:reimbursement_panel, reimbursement_panel)
+     |> assign(:loan_panel, loan_panel)
      |> assign(:tax_panel?, tax_panel?)
      |> assign(:correction_panel, correction_panel)}
   end
@@ -852,6 +869,51 @@ defmodule HrisWeb.Hr.DashboardLive.Index do
             )}
           </li>
         </ul>
+      </section>
+
+      <section :if={@loan_panel} id="loan-panel" class="card bg-base-200 mt-4 p-4">
+        <h2 class="flex flex-wrap items-center gap-2 text-base font-semibold">
+          <.link navigate={~p"/hr/kasbon"} class="hover:underline">Kasbon</.link>
+          <span
+            :if={@loan_panel.waiting_review + @loan_panel.waiting_approval > 0}
+            class="badge badge-warning badge-sm whitespace-nowrap"
+          >
+            {@loan_panel.waiting_review + @loan_panel.waiting_approval} menunggu periksa/setujui
+          </span>
+          <span
+            :if={@loan_panel.overdue > 0}
+            class="badge badge-error badge-sm whitespace-nowrap"
+          >
+            {@loan_panel.overdue} menunggak jadwal
+          </span>
+        </h2>
+        <p class="mt-1 text-sm" id="dashboard-loan-summary">
+          {@loan_panel.waiting_agreement + @loan_panel.ready_to_disburse} kesepakatan/siap cair · {@loan_panel.active +
+            @loan_panel.overdue} aktif · {@loan_panel.capped_waiting} cicilan menunggu dikurangi batas 50% Pasal 65.
+          <.link navigate={~p"/hr/kasbon"} class="link">Buka panel kasbon</.link>
+        </p>
+      </section>
+
+      <section :if={@reimbursement_panel} id="reimbursement-panel" class="card bg-base-200 mt-4 p-4">
+        <h2 class="flex flex-wrap items-center gap-2 text-base font-semibold">
+          <.link navigate={~p"/hr/reimbursement"} class="hover:underline">Reimbursement</.link>
+          <span
+            :if={@reimbursement_panel.waiting_hr > 0}
+            class="badge badge-warning badge-sm whitespace-nowrap"
+          >
+            {@reimbursement_panel.waiting_hr} menunggu HR
+          </span>
+          <span
+            :if={@reimbursement_panel.unpaid > 0}
+            class="badge badge-outline badge-sm whitespace-nowrap"
+          >
+            {@reimbursement_panel.unpaid} disetujui belum cair
+          </span>
+        </h2>
+        <p class="mt-1 text-sm" id="dashboard-reimbursement-summary">
+          {@reimbursement_panel.waiting_supervisor} menunggu atasan · {@reimbursement_panel.waiting_hr} menunggu HR · {@reimbursement_panel.unpaid_payroll} belum cair via payroll · {@reimbursement_panel.unpaid_transfer} belum cair transfer manual.
+          <.link navigate={~p"/hr/reimbursement"} class="link">Buka panel reimbursement</.link>
+        </p>
       </section>
 
       <section

@@ -19,7 +19,7 @@ defmodule Hris.ReportsTest do
 
   describe "permission baru (Sprint 11)" do
     test "43 permission (41 s.d. Sprint 21 + payroll.approve/rates Sprint 22), HR bawaan dapat export + export payroll, atasan/karyawan tidak" do
-      assert length(Authorization.permission_keys()) == 43
+      assert length(Authorization.permission_keys()) == 45
       assert "reports.export" in Authorization.permission_keys()
       assert "reports.export_payroll" in Authorization.permission_keys()
 

@@ -61,9 +61,17 @@ defmodule Hris.Notifications.Notification do
     bpjs_recap_reminder
     thr_run_submitted thr_run_approved thr_run_rejected
     thr_payslip_published thr_reminder
+    reimbursement_pending_supervisor reimbursement_pending_hr
+    reimbursement_approved_supervisor reimbursement_approved
+    reimbursement_rejected reimbursement_paid reimbursement_cancelled
+    loan_submitted loan_reviewed loan_approved loan_rejected
+    loan_agreement_done loan_disbursed loan_cancelled
+    loan_installment_capped loan_overdue_schedule loan_paid_off
+    loan_writeoff_requested loan_writeoff_approved
+    loan_exit_settlement
   )
 
-  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3 payroll cuti_khusus thr)
+  @categories ~w(approval keputusan pengingat sistem rekrutmen appraisal pelatihan onboarding offboarding tukar_shift k3 payroll cuti_khusus thr reimbursement kasbon)
 
   schema "notifications" do
     field :event_type, :string
@@ -102,6 +110,8 @@ defmodule Hris.Notifications.Notification do
   def category_label("payroll"), do: "Payroll"
   def category_label("cuti_khusus"), do: "Cuti Khusus"
   def category_label("thr"), do: "THR"
+  def category_label("reimbursement"), do: "Reimbursement"
+  def category_label("kasbon"), do: "Kasbon"
   def category_label(other), do: other
 
   def changeset(notification, attrs) do

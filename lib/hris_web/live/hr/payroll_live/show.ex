@@ -83,6 +83,9 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
     )
     |> assign(:corrections, selected && Payroll.list_corrections(selected.id))
     |> assign(:adjustment_form, adjustment_form(socket, active_adjustments))
+    # Batas 50% Pasal 65 (FR-25): laporan per slip, tampil
+    # capped/over; definisi bruto [konfirmasi HR/ahli].
+    |> assign(:pasal63_report, Payroll.pasal63_report(run))
   end
 
   defp adjustment_form(socket, active_adjustments) do
@@ -101,12 +104,13 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
           "kind" => editing.kind,
           "amount" => editing.amount,
           "taxable" => to_string(editing.taxable),
+          "pasal63" => if(is_nil(editing.pasal63), do: "", else: to_string(editing.pasal63)),
           "reason" => editing.reason,
           "source_payday_date" =>
             editing.source_payday_date && Date.to_iso8601(editing.source_payday_date)
         }
       else
-        %{"category" => "rapel", "kind" => "penambah", "taxable" => ""}
+        %{"category" => "rapel", "kind" => "penambah", "taxable" => "", "pasal63" => ""}
       end
 
     to_form(values, as: :adjustment)
@@ -136,6 +140,20 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
                 ". #{result.thr_adjustments_created} baris THR terbit masuk " <>
                   "bruto masa pajak bulan ini",
               else: ""
+            ) <>
+            if(Map.get(result, :reimbursement_adjustments_created, 0) > 0,
+              do:
+                ". #{result.reimbursement_adjustments_created} klaim reimbursement " <>
+                  "disetujui masuk slip",
+              else: ""
+            ) <>
+            if(Map.get(result, :loan_installments_created, 0) > 0,
+              do: ". #{result.loan_installments_created} cicilan kasbon masuk slip",
+              else: ""
+            ) <>
+            if(Map.get(result, :loan_installments_capped, 0) > 0,
+              do: ". #{result.loan_installments_capped} cicilan dikurangi batas 50% Pasal 65",
+              else: ""
             ) <> "."
 
         {:noreply, socket |> put_flash(:info, message) |> reload()}
@@ -150,6 +168,27 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
            :error,
            "Run terkunci sesudah diajukan; pemeriksa harus menolak atau pengaju menariknya dulu."
          )}
+
+      {:error, :unauthorized} ->
+        {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin mengelola payroll.")}
+    end
+  end
+
+  def handle_event("delete_draft_run", _params, socket) do
+    user = socket.assigns.current_scope.user
+
+    case Payroll.delete_draft_run(socket.assigns.run, user) do
+      {:ok, _run} ->
+        {:noreply,
+         socket
+         |> put_flash(
+           :info,
+           "Run draf dihapus. Klaim reimbursement + cicilan kasbon di dalamnya kembali menunggu run berikutnya."
+         )
+         |> push_navigate(to: ~p"/hr/penggajian")}
+
+      {:error, :not_draft} ->
+        {:noreply, put_flash(socket, :error, "Hanya run draf yang bisa dihapus.")}
 
       {:error, :unauthorized} ->
         {:noreply, put_flash(socket, :error, "Anda tidak memiliki izin mengelola payroll.")}
@@ -206,6 +245,47 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
            :error,
            "THR terbit bulan ini belum masuk bruto payroll: #{names}. " <>
              "Generate ulang slip agar baris THR masuk, baru ajukan."
+         )}
+
+      {:error, {:reimbursement_not_included, pending}} ->
+        names =
+          pending
+          |> Enum.map(& &1.employee.name)
+          |> Enum.uniq()
+          |> Enum.join(", ")
+
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Klaim reimbursement disetujui belum masuk slip: #{names}. " <>
+             "Generate ulang slip agar baris reimbursement masuk, baru ajukan."
+         )}
+
+      {:error, {:loan_not_included, pending}} ->
+        names =
+          pending
+          |> Enum.map(& &1.employee.name)
+          |> Enum.uniq()
+          |> Enum.join(", ")
+
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Cicilan kasbon jatuh tempo belum masuk slip: #{names}. " <>
+             "Generate ulang slip agar cicilan masuk, baru ajukan."
+         )}
+
+      {:error, {:pasal63_over_limit, entries}} ->
+        names = Enum.map_join(entries, ", ", & &1.employee.name)
+
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Potongan Pasal 63 non-kasbon saja melewati 50% pembayaran upah " <>
+             "(Pasal 65): #{names}. Kecilkan/tandai bukan Pasal 63 beralasan, baru ajukan."
          )}
 
       {:error, :locked} ->
@@ -580,6 +660,15 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
             Ajukan Persetujuan
           </button>
           <button
+            :if={@run.status == "draft" && @can_manage}
+            id="delete-draft-run"
+            phx-click="delete_draft_run"
+            data-confirm="Hapus run draf ini? Slip draf dan penyesuaian di dalamnya hilang; klaim reimbursement kembali menunggu run berikutnya."
+            class="btn btn-outline btn-error"
+          >
+            Hapus Run Draf
+          </button>
+          <button
             :if={@run.status == "menunggu_persetujuan" && @can_approve}
             id="approve-run"
             phx-click="approve_run"
@@ -906,6 +995,42 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
         </ul>
       </div>
 
+      <section id="pasal63-panel" class="card bg-base-200 mt-3 p-4 space-y-2">
+        <p class="font-semibold">Batas 50% PP 36/2021 Pasal 65</p>
+        <p class="text-sm opacity-70">
+          Jumlah potongan Pasal 63 (cicilan kasbon selalu; potongan lain
+          bawaan Pasal 63 sampai ditandai lain; BPJS/PPh 21 tidak dihitung)
+          maks 50% bruto komponen upah di luar reimbursement/THR
+          [konfirmasi HR/ahli]. Cicilan kasbon menyusut sampai batas,
+          selisih bergeser periode berikutnya.
+        </p>
+        <p
+          :if={Enum.all?(@pasal63_report, &(not &1.capped? and not &1.over?))}
+          id="pasal63-ok"
+          class="text-sm"
+        >
+          Tidak ada slip yang melewati batas 50% atau cicilannya dikurangi.
+        </p>
+        <ul class="space-y-1 text-sm">
+          <li
+            :for={entry <- Enum.filter(@pasal63_report, &(&1.capped? or &1.over?))}
+            id={"pasal63-#{entry.employee.id}"}
+            class="tabular-nums"
+          >
+            <span class="font-semibold">{entry.employee.name}</span>
+            · bruto upah {rp(entry.base)} ·
+            batas 50% {rp(entry.limit)} · potongan Pasal 63 non-kasbon {rp(entry.non_loan_total)} ·
+            cicilan kasbon {rp(entry.loan_total)}
+            <span :if={entry.capped?} class="badge badge-warning whitespace-nowrap">
+              Cicilan dikurangi batas 50%
+            </span>
+            <span :if={entry.non_loan_over?} class="badge badge-error whitespace-nowrap">
+              Non-kasbon saja &gt;50% — run tidak bisa diajukan
+            </span>
+          </li>
+        </ul>
+      </section>
+
       <%!-- Penyesuaian bernama --%>
       <section id="adjustments" class="card bg-base-200 mt-3 p-4 space-y-3">
         <p class="font-semibold">Penyesuaian manual bernama</p>
@@ -942,6 +1067,18 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
                 Ditarik
               </span>
               <span
+                :if={adjustment.loan_repayment_id}
+                class="badge badge-info h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+              >
+                Cicilan kasbon sistem
+              </span>
+              <span
+                :if={Adjustment.pasal63?(adjustment)}
+                class="badge badge-warning h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
+              >
+                Potongan Pasal 63
+              </span>
+              <span
                 :if={adjustment.thr_tax_correction}
                 class="badge badge-warning h-auto min-h-6 whitespace-nowrap px-2.5 py-1 text-xs font-medium"
               >
@@ -963,6 +1100,8 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
             <div
               :if={
                 is_nil(adjustment.deleted_at) && is_nil(adjustment.thr_payslip_id) &&
+                  is_nil(adjustment.reimbursement_claim_id) &&
+                  is_nil(adjustment.loan_repayment_id) &&
                   @run.status == "draft" && @can_manage
               }
               class="mt-2 flex flex-wrap items-end gap-2"
@@ -1020,7 +1159,9 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
             <span class="label-text">Kategori</span>
             <select name="adjustment[category]" class="select select-bordered min-h-11">
               <option
-                :for={category <- Adjustment.categories() -- ["thr"]}
+                :for={
+                  category <- Adjustment.categories() -- ["thr", "reimbursement", "cicilan_kasbon"]
+                }
                 value={category}
                 selected={category == @adjustment_form[:category].value}
               >
@@ -1057,6 +1198,20 @@ defmodule HrisWeb.Hr.PayrollLive.Show do
               </option>
               <option value="false" selected={@adjustment_form[:taxable].value == "false"}>
                 Tidak kena pajak
+              </option>
+            </select>
+          </label>
+          <label class="form-control">
+            <span class="label-text">Potongan Pasal 63 (batas 50% Pasal 65)</span>
+            <select name="adjustment[pasal63]" class="select select-bordered min-h-11">
+              <option value="" selected={@adjustment_form[:pasal63].value in [nil, ""]}>
+                Bawaan kategori (potongan lain = Pasal 63)
+              </option>
+              <option value="true" selected={@adjustment_form[:pasal63].value == "true"}>
+                Pasal 63 (hitung batas 50%)
+              </option>
+              <option value="false" selected={@adjustment_form[:pasal63].value == "false"}>
+                Bukan Pasal 63 (tandai lain)
               </option>
             </select>
           </label>
